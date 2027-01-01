@@ -81,7 +81,6 @@ Modifier keys between the two systems:
 ## Known limits
 
 - Tested mainly on one local network, between one PC and one Mac. Connections over the internet and HDR screens have not been tested.
-- **Avro Keyboard** on a remote PC ignores keys typed from another computer. To type Bangla there, set **Settings → Typing** to this computer's layout and use a Bangla keyboard on the computer in front of you.
 - Names in Bangla show some vowel signs in the wrong place in DirectLink's own windows.
 - On a Mac, `⌘Tab`, `⌘Space` and other macOS shortcuts stay on the Mac while you control another computer.
 - Folders cannot be sent. Zip them first.
