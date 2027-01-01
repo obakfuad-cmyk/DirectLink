@@ -6,8 +6,8 @@
  * SDDL DACL: D:P(A;;GA;;;SY)(A;;GA;;;BA)  (SYSTEM & Administrators only)
  *
  * Because reports are submitted via vhfkm -> hidclass -> kbdhid -> kbdclass,
- * Windows NEVER sets LLKHF_INJECTED (0x10), giving Avro Keyboard, Bijoy,
- * and native Windows IMEs 100% physical-keyboard fidelity.
+ * Windows NEVER sets LLKHF_INJECTED (0x10), so keyboard tools and
+ * Windows IMEs treat the keys as coming from a physical keyboard.
  --*/
 
 #ifndef DIRECTLINK_VHF_IOCTL_H

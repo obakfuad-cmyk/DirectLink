@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "directlink-core",
@@ -581,7 +581,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "directlink-proto",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-crypto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "directlink-proto",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-fec"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "directlink-proto",
@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-files"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "serde",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-mac"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2 0.6.2",
  "directlink-app",
@@ -666,7 +666,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-mac-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2 0.6.2",
  "directlink-core",
@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-mac-media"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directlink-media",
  "objc2 0.6.5",
@@ -702,7 +702,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-media"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "thiserror 2.0.30",
@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-net"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "bytes",
@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-proto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "bytes",
@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-win-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "bytes",
@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-win-audio"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "directlink-core",
@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-win-capture"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "directlink-core",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-win-codec"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "directlink-core",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-win-gpu"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "directlink-core",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "directlink-win-input"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directlink-core",
  "directlink-proto",
@@ -844,14 +844,14 @@ dependencies = [
 
 [[package]]
 name = "directlink-win-service"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "windows",
 ]
 
 [[package]]
 name = "directlink-win-shell"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "directlink-proto",
@@ -3502,7 +3502,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "png",
 ]

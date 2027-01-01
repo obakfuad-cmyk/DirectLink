@@ -182,7 +182,7 @@ fn package_release() -> bool {
     }
 
     let readme = "\
-DirectLink 0.1.0 for Windows x64
+DirectLink 0.1.1 for Windows x64
 ================================
 
 Remote desktop between your own PCs. No account and no central server.
@@ -211,14 +211,6 @@ While connected
 - Ctrl+Shift+M                  Show or hide the toolbar
 - Ctrl+Alt+Shift+F              Full screen
 - Ctrl+Alt+Shift+Backspace      On the PC being controlled: cut everyone off at once
-
-Typing Bangla
--------------
-By default the other PC receives plain key presses and uses its own layout. To type with Avro on
-the PC in front of you, set `Settings > Keyboard > Typing` to `This PC's layout`.
-For Avro on the other PC with its own preview and F12 switching, build and test-sign
-`drivers/directlink-vhf/` with the Windows Driver Kit, then run `install-vhf-driver.ps1` as
-administrator.
 
 Command line (`directlink-cli.exe`)
 -----------------------------------
@@ -259,7 +251,7 @@ pnputil /add-driver $InfPath /install
     let gui_size = fs::metadata(&gui_dst).map(|m| m.len()).unwrap_or(0);
     let cli_size = fs::metadata(&cli_dst).map(|m| m.len()).unwrap_or(0);
     let info = format!(
-        "DirectLink-win64 v0.1.0 Package\nDirectLink.exe      {gui_size} bytes\ndirectlink-cli.exe  {cli_size} bytes\n"
+        "DirectLink-win64 v0.1.1 Package\nDirectLink.exe      {gui_size} bytes\ndirectlink-cli.exe  {cli_size} bytes\n"
     );
     let _ = fs::write(out_dir.join("PACKAGE-INFO.txt"), info);
 

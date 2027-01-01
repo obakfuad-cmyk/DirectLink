@@ -7,7 +7,7 @@ machine with standard Rust + MSVC **without** requiring the Windows Driver Kit (
 Planned Phase 4 companion projects:
 
 - `drivers/directlink-vhf/` — C / KMDF Virtual HID Framework (VHF) composite driver:
-  - NKRO + Boot HID Keyboard (no `LLKHF_INJECTED` flag -> native Avro Keyboard / Bijoy / Windows IME support)
+  - NKRO + Boot HID Keyboard (no `LLKHF_INJECTED` flag -> works with Windows IMEs and keyboard tools)
   - Relative & Absolute High-Res Wheel Mouse
   - Dynamic Multi-Slot Virtual Gamepads with rumble output-report readback
   - Mandatory `EvtFileCleanup` + 500 ms kernel watchdog timer emitting all-up HID reports

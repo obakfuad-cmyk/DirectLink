@@ -955,9 +955,8 @@ fn bitrate_control(ui: &mut Ui, cfg: &mut AppConfig) {
 
 fn keyboard_hint(mode: ImePipelineMode) -> &'static str {
     match mode {
-        ImePipelineMode::HostHardwareScancode => "For Avro on the other PC",
-        ImePipelineMode::ClientComposedUnicode if MAC => "For a Bangla layout on this Mac",
-        ImePipelineMode::ClientComposedUnicode => "For Avro on this PC",
+        ImePipelineMode::HostHardwareScancode => "Keys act as on its own keyboard",
+        ImePipelineMode::ClientComposedUnicode => "Sends the characters you type here",
     }
 }
 

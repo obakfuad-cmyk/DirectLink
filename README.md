@@ -24,10 +24,12 @@ Download the latest version from the [Releases](../../releases) page. Both compu
 
 Requires 64-bit Windows 10 or 11.
 
-1. Download the `windows-x64` zip and extract it.
-2. Open `DirectLink.exe`. Nothing needs installing.
+1. Download the file ending in `windows-x64-portable.exe`. It is the whole app in one file.
+2. Open it from any folder. Nothing needs installing.
 3. If Windows shows "Windows protected your PC", choose **More info**, then **Run anyway**. The app is not signed with a paid certificate.
 4. If the firewall asks, allow DirectLink on the networks you use.
+
+The `windows-x64` zip holds the same app, plus the command-line tool and the experimental driver sources.
 
 ### Mac
 
