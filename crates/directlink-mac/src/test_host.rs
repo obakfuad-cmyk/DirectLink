@@ -11,7 +11,7 @@ use std::time::Duration;
 use directlink_core::InputReceiver;
 use directlink_crypto::{extract_and_verify_ed25519_cert, DeviceIdentity, PairingExchange, PeerBook, PeerId, TrustPolicy};
 use directlink_fec::{compute_parity_shards, FrameFecEncoder};
-use directlink_files::StreamingFileReceiver;
+use directlink_files::{hash_file_merkle, StreamingFileReceiver, CHUNK_SIZE_BYTES};
 use directlink_mac_media::encoder::VideoToolboxEncoder;
 use directlink_mac_media::DLHW_CODEC_H264;
 use directlink_media::{LowDelayAudioCodec, CHANNELS, FRAME_SAMPLES_5MS, SAMPLE_RATE};
@@ -19,8 +19,8 @@ use directlink_net::{
     make_quic_server_config, BeaconResponder, BeaconState, DirectLinkEndpoint, DirectLinkSession,
 };
 use directlink_proto::{
-    Capabilities, ControlMessage, Datagram, InputEvent, MonitorDescriptor, P0CursorDatagram,
-    P1AudioDatagram, VideoShardFlags, PROTOCOL_VERSION,
+    Capabilities, ControlMessage, Datagram, FileManifestEntry, InputEvent, MonitorDescriptor, P0CursorDatagram,
+    P1AudioDatagram, P4ChunkHeader, VideoShardFlags, PROTOCOL_VERSION,
 };
 
 const SHARD_BYTES: usize = 1100;
@@ -35,6 +35,8 @@ pub struct TestHostOptions {
     /// Play a quiet tone.
     pub tone: bool,
     pub drop_dir: PathBuf,
+    /// What a viewer gets when it asks for files.
+    pub file_to_send: Option<PathBuf>,
 }
 
 impl Default for TestHostOptions {
@@ -46,6 +48,7 @@ impl Default for TestHostOptions {
             codec: DLHW_CODEC_H264,
             tone: false,
             drop_dir: std::env::temp_dir(),
+            file_to_send: None,
         }
     }
 }
@@ -232,11 +235,48 @@ async fn serve(state: &Arc<State>, session: DirectLinkSession) -> Option<()> {
                 state.received().files.extend(saved);
                 DirectLinkSession::send_control(&mut tx, &result).await.ok()?;
             }
+            // Sent at once. A real host lets its user choose.
+            ControlMessage::RequestFiles => {
+                if let Some(path) = &state.options.file_to_send {
+                    send_file(&session, &mut tx, path).await?;
+                }
+            }
             _ => {}
         }
         state.received().control.push(message);
     }
     Some(())
+}
+
+async fn send_file(session: &DirectLinkSession, tx: &mut quinn::SendStream, path: &std::path::Path) -> Option<()> {
+    let manifest = hash_file_merkle(path, CHUNK_SIZE_BYTES).ok()?;
+    let data = std::fs::read(path).ok()?;
+    let transfer_id = [7; 16];
+    let entry = FileManifestEntry {
+        relative_path: path.file_name()?.to_string_lossy().into_owned(),
+        size_bytes: manifest.file_size,
+        blake3_root: manifest.merkle_root,
+        chunk_count: manifest.chunk_hashes.len() as u32,
+    };
+    let message = ControlMessage::FileTransferManifest {
+        transfer_id,
+        entries: vec![entry],
+        total_bytes: manifest.file_size,
+        chunk_size_bytes: CHUNK_SIZE_BYTES as u32,
+    };
+    DirectLinkSession::send_control(tx, &message).await.ok()?;
+    let (mut stream, _) = session.inner().open_bi().await.ok()?;
+    for (i, (chunk, hash)) in data.chunks(CHUNK_SIZE_BYTES).zip(&manifest.chunk_hashes).enumerate() {
+        let header = P4ChunkHeader {
+            transfer_id,
+            file_index: 0,
+            chunk_index: i as u32,
+            chunk_len: chunk.len() as u32,
+            blake3_chunk_hash: *hash,
+        };
+        session.send_p4_chunk_paced(&mut stream, &header, chunk).await.ok()?;
+    }
+    stream.finish().ok()
 }
 
 async fn receive_datagrams(

@@ -24,6 +24,7 @@ directlink-mac-media.workspace = true
 directlink-media.workspace = true
 directlink-net.workspace = true
 directlink-proto.workspace = true
+quinn.workspace = true
 rustls-pki-types.workspace = true
 tokio.workspace = true
 block2 = "0.6"

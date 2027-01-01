@@ -152,6 +152,32 @@ fn input_monitor_choice_and_files_arrive() {
     assert_eq!(std::fs::read(&received.files[0]).expect("received"), content);
 }
 
+#[test]
+fn files_from_the_host_are_saved_in_the_drop_folder() {
+    let viewer = Viewer::new("receive");
+    let from = viewer.dir.join("on the PC");
+    std::fs::create_dir_all(&from).expect("dir");
+    let file = from.join("ছবি ১.bin");
+    let content: Vec<u8> = (0..700_000u32).map(|i| (i * 11 % 251) as u8).collect();
+    std::fs::write(&file, &content).expect("file");
+    let host = viewer.host(TestHostOptions { file_to_send: Some(file), ..Default::default() });
+    let handle = viewer.pair(&host, host.addr);
+    handle.request_files();
+    viewer.wait("file received", |s| {
+        s.transfers.iter().any(|t| t.incoming && t.status == TransferStatus::Done).then_some(())
+    });
+    assert_eq!(std::fs::read(viewer.dir.join("ছবি ১.bin")).expect("received"), content);
+    // The host is told that it arrived whole, and the picture goes on.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let told = |m: &ControlMessage| matches!(m, ControlMessage::FileTransferResult { ok: true, .. });
+    while !host.received().control.iter().any(told) {
+        assert!(Instant::now() < deadline, "the host was not told");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let seen = viewer.shared.lock().frame.as_ref().map_or(0, |f| f.seq);
+    viewer.wait("more pictures", |s| s.frame.as_ref().filter(|f| f.seq > seen + 10).map(|_| ()));
+}
+
 /// Passes packets on between the viewer and the host until `cut` is set.
 async fn relay(socket: tokio::net::UdpSocket, host: SocketAddr, cut: Arc<AtomicBool>) {
     let out = tokio::net::UdpSocket::bind("127.0.0.1:0").await.expect("socket");
