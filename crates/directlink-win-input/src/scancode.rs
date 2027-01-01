@@ -116,7 +116,8 @@ pub fn scancode_to_hid(scan: u16, extended: bool) -> Option<u8> {
         0x47..=0x49 => Some((scan - 0x47) as u8 + 0x5F), // KP 7..9
         0x52 => Some(0x62), // KP 0
         0x53 => Some(0x63), // KP .
-        0x56 => Some(0x64), // ISO key beside left Shift        0x57 => Some(0x44), // F11
+        0x56 => Some(0x64), // ISO key beside left Shift
+        0x57 => Some(0x44), // F11
         0x58 => Some(HID_KEY_F12),
         _ => None,
     }

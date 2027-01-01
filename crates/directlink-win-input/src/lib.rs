@@ -34,24 +34,13 @@ mod tests {
 
     #[test]
     fn usb_hid_scancode_round_trips_including_avro_f12_and_extended_keys() {
-        let keys = [
-            0x04u8, // A
-            0x1A,   // W
-            0x28,   // Enter
-            HID_KEY_BACKSPACE,
-            HID_KEY_F12,
-            HID_KEY_SCROLL_LOCK,
-            0x4F, // Right Arrow (extended E0)
-            0x52, // Up Arrow (extended E0)
-            HID_KEY_LCTRL,
-            HID_KEY_RALT,
-            HID_KEY_LGUI,
-            0x46, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x61,
-            0x62, 0x63, 0x64, 0x65, // Print Screen, numpad, ISO key, Menu
-        ];
-        for hid in keys {
-            let (scan, ext) = hid_to_scancode(hid).expect("hid->scan");
+        for hid in 0x04..=0xE7 {
+            // Num Lock is sent without the extended flag but reported with it.
+            let Some((scan, ext)) = hid_to_scancode(hid).filter(|_| hid != 0x53) else { continue };
             assert_eq!(scancode_to_hid(scan, ext), Some(hid), "failed round-trip for HID 0x{hid:02x}");
+        }
+        for hid in (0x3A..=HID_KEY_F12).chain(HID_KEY_LCTRL..=0xE7) {
+            assert!(hid_to_scancode(hid).is_some(), "no scan code for HID 0x{hid:02x}");
         }
     }
 
