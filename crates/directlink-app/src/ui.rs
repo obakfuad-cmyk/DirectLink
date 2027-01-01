@@ -4,6 +4,8 @@
 //! The UI only reads [`Model`], edits [`AppConfig`] and returns [`UiAction`]s. The window shell
 //! carries them out.
 
+#[cfg(target_os = "macos")]
+mod mac_fonts;
 mod widgets;
 
 use std::collections::HashMap;
@@ -16,6 +18,7 @@ use egui::{
 };
 
 use crate::config::{AppConfig, Appearance, StreamResolution};
+use crate::platform::THIS_COMPUTER;
 use crate::session::{
     Approval, ApprovalRequest, ClientState, HostPeer, HostState, NearbyPc, StreamStats, Transfer,
     TransferStatus,
@@ -23,6 +26,8 @@ use crate::session::{
 pub use widgets::{apply_theme, install_fonts};
 use widgets::*;
 
+/// The Mac version only views other PCs so far. It has no sharing, and its own shortcuts.
+const MAC: bool = cfg!(target_os = "macos");
 const SIDEBAR_WIDTH: f32 = 224.0;
 const CONTENT_WIDTH: f32 = 620.0;
 const BITRATES: [u16; 4] = [20, 50, 100, 200];
@@ -188,11 +193,16 @@ impl AppUi {
                     (Page::ThisPc, Icon::ThisPc, "This PC"),
                     (Page::Settings, Icon::Gear, "Settings"),
                 ] {
+                    if MAC && page == Page::ThisPc {
+                        continue;
+                    }
                     if sidebar_item(ui, icon, label, self.page == page).clicked() {
                         self.page = page;
                     }
                 }
-                ui.with_layout(Layout::bottom_up(Align::Min), |ui| sharing_status(ui, m));
+                if !MAC {
+                    ui.with_layout(Layout::bottom_up(Align::Min), |ui| sharing_status(ui, m));
+                }
             }));
 
         egui::CentralPanel::default()
@@ -399,13 +409,23 @@ impl AppUi {
 
         section_title(ui, "Keyboard");
         group(ui, |ui| {
-            row(ui, (Icon::Keyboard, INDIGO), "Send Windows shortcuts in full screen", "Alt+Tab, the Windows key and similar", |ui| {
-                toggle(ui, &mut cfg.system_keys_fullscreen, "Send Windows shortcuts in full screen");
-            });
+            if MAC {
+                let sub = if cfg.command_is_ctrl { "⌘C copies on the other PC" } else { "⌘ opens the Start menu" };
+                row(ui, (Icon::Keyboard, INDIGO), "Command key acts as", sub, |ui| {
+                    let mut i = usize::from(!cfg.command_is_ctrl);
+                    if segmented(ui, "command_key", &["Ctrl", "Windows key"], &mut i) {
+                        cfg.command_is_ctrl = i == 0;
+                    }
+                });
+            } else {
+                row(ui, (Icon::Keyboard, INDIGO), "Send Windows shortcuts in full screen", "Alt+Tab, the Windows key and similar", |ui| {
+                    toggle(ui, &mut cfg.system_keys_fullscreen, "Send Windows shortcuts in full screen");
+                });
+            }
             separator(ui);
             row(ui, (Icon::Edit, TEAL), "Typing", keyboard_hint(cfg.keyboard_mode), |ui| {
                 let mut i = usize::from(cfg.keyboard_mode == ImePipelineMode::ClientComposedUnicode);
-                if segmented(ui, "typing", &["Other PC's layout", "This PC's layout"], &mut i) {
+                if segmented(ui, "typing", &["Other PC's layout", &format!("This {THIS_COMPUTER}'s layout")], &mut i) {
                     cfg.keyboard_mode = if i == 1 {
                         ImePipelineMode::ClientComposedUnicode
                     } else {
@@ -417,7 +437,7 @@ impl AppUi {
 
         section_title(ui, "General");
         group(ui, |ui| {
-            row(ui, (Icon::ThisPc, BLUE), "Name of this PC", "Shown to other computers", |ui| {
+            row(ui, (Icon::ThisPc, BLUE), &format!("Name of this {THIS_COMPUTER}"), "Shown to other computers", |ui| {
                 let text = self.name_edit.get_or_insert_with(|| cfg.device_name.clone());
                 let r = ui.add_sized([200.0, 30.0], TextEdit::singleline(text).char_limit(40).margin(Margin::symmetric(8.0, 5.0)));
                 if r.lost_focus() {
@@ -446,15 +466,17 @@ impl AppUi {
 
         section_title(ui, "Shortcuts");
         group(ui, |ui| {
-            let rows: [(_, _, &[&str]); 3] = [
+            let mac: [(_, _, &[&str]); 2] = [
+                ((Icon::Pin, GRAY), "Show or hide the toolbar", &["⌃", "⌘", "M"]),
+                ((Icon::Expand, GRAY), "Full screen", &["⌃", "⌘", "F"]),
+            ];
+            let windows: [(_, _, &[&str]); 3] = [
                 ((Icon::Pin, GRAY), "Show or hide the toolbar", &["Ctrl", "Shift", "M"]),
                 ((Icon::Expand, GRAY), "Full screen", &["Ctrl", "Alt", "Shift", "F"]),
                 ((Icon::Close, RED), "Cut off everyone connected to this PC", &["Ctrl", "Alt", "Shift", "Backspace"]),
             ];
-            for (i, (icon, what, keys)) in rows
-            .into_iter()
-            .enumerate()
-            {
+            let rows = if MAC { &mac[..] } else { &windows[..] };
+            for (i, &(icon, what, keys)) in rows.iter().enumerate() {
                 if i > 0 {
                     separator(ui);
                 }
@@ -878,6 +900,7 @@ fn bitrate_control(ui: &mut Ui, cfg: &mut AppConfig) {
 fn keyboard_hint(mode: ImePipelineMode) -> &'static str {
     match mode {
         ImePipelineMode::HostHardwareScancode => "For Avro on the other PC",
+        ImePipelineMode::ClientComposedUnicode if MAC => "For a Bangla layout on this Mac",
         ImePipelineMode::ClientComposedUnicode => "For Avro on this PC",
     }
 }

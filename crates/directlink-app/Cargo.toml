@@ -34,6 +34,9 @@ windows-core.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 directlink-mac-media.workspace = true
 egui-phosphor = "0.7"
+kurbo = "0.11"
+skrifa = "0.31"
+write-fonts = "0.38"
 
 [lints]
 workspace = true

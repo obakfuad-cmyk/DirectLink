@@ -12,7 +12,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use directlink_crypto::{DeviceIdentity, PeerBook, PeerId};
-use directlink_net::{discover_lan_hosts, DEFAULT_BEACON_PORT};
+use directlink_net::DEFAULT_BEACON_PORT;
 use directlink_proto::{Capabilities, ImePipelineMode};
 use directlink_win_gpu::{D3d11DeviceManager, FlipModelPresenter};
 use directlink_win_input::ViewportImeGuard;
@@ -32,8 +32,8 @@ use crate::egui_d3d11::EguiD3d11Renderer;
 use directlink_app::session::client::{start_client, ClientHandle, ClientOptions, StreamPrefs, Target};
 use directlink_app::session::host::{start_host, HostHandle, HostOptions, UnknownPeers, CURSOR_SHAPES};
 use directlink_app::session::{
-    clean_name, config_dir, default_drop_dir, default_peer_book_path, load_identity, load_peer_book,
-    ClientState, NearbyPc, Pixels, Shared,
+    config_dir, default_drop_dir, default_peer_book_path, load_identity, load_peer_book,
+    scan_network, ClientState, Pixels, Shared,
 };
 use directlink_app::ui::{self, AppUi, Model, UiAction};
 use crate::window::{Route, Window};
@@ -719,39 +719,4 @@ fn system_cursor(icon: CursorIcon) -> Option<PCWSTR> {
         CursorIcon::NotAllowed => IDC_NO,
         _ => IDC_ARROW,
     })
-}
-
-/// Keep the list of computers on this network current while the launcher is visible.
-async fn scan_network(shared: Arc<Shared>, me: PeerId, enabled: Arc<AtomicBool>) {
-    // A computer stays listed through a few lost replies, so that the list does not flicker.
-    let mut seen: Vec<(NearbyPc, Instant)> = Vec::new();
-    let mut tick = tokio::time::interval(Duration::from_secs(3));
-    loop {
-        tick.tick().await;
-        if !enabled.load(Ordering::Relaxed) {
-            continue;
-        }
-        let hosts = discover_lan_hosts(DEFAULT_BEACON_PORT, Duration::from_millis(400))
-            .await
-            .unwrap_or_default();
-        let now = Instant::now();
-        for h in hosts.into_iter().filter(|h| PeerId(h.peer_id) != me) {
-            let pc = NearbyPc {
-                peer_id: PeerId(h.peer_id),
-                name: clean_name(&h.device_name),
-                addr: h.addr,
-                pairing_active: h.pairing_active,
-            };
-            match seen.iter_mut().find(|(p, _)| p.peer_id == pc.peer_id) {
-                Some(entry) => *entry = (pc, now),
-                None => seen.push((pc, now)),
-            }
-        }
-        seen.retain(|(_, at)| now.duration_since(*at) < Duration::from_secs(10));
-        seen.sort_by(|a, b| a.0.name.cmp(&b.0.name));
-        let list: Vec<NearbyPc> = seen.iter().map(|(p, _)| p.clone()).collect();
-        if shared.lock().nearby != list {
-            shared.update(|s| s.nearby = list);
-        }
-    }
 }

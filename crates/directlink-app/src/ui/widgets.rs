@@ -1,10 +1,13 @@
 //! Look and building blocks of the interface: colours, fonts, icons and controls.
 
 use egui::{
-    Align, Align2, Area, Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Frame, Id,
+    Align, Align2, Area, Color32, Context, FontFamily, FontId, Frame, Id,
     LayerId, Layout, Margin, Mesh, Order, Painter, Pos2, Rect, Response, RichText, Rounding, Sense,
     Shadow, Shape, Stroke, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType,
 };
+
+#[cfg(not(target_os = "macos"))]
+use egui::{FontData, FontDefinitions};
 
 pub struct Palette {
     pub window: Color32,
@@ -109,8 +112,15 @@ pub fn semibold(text: &str, size: f32) -> RichText {
     RichText::new(text).font(FontId::new(size, semibold_family()))
 }
 
+/// The Mac's system font, with Kohinoor for Bangla and Hindi, and Phosphor icons.
+#[cfg(target_os = "macos")]
+pub fn install_fonts(ctx: &Context) {
+    ctx.set_fonts(super::mac_fonts::definitions(semibold_family(), icon_family()));
+}
+
 /// Segoe UI, with Nirmala UI for Bangla and other Indic scripts, and the icon font of Windows 11
 /// or 10.
+#[cfg(not(target_os = "macos"))]
 pub fn install_fonts(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
     let builtin = fonts.families[&FontFamily::Proportional].clone();
@@ -892,8 +902,50 @@ fn glyph(icon: Icon, size: f32) -> RichText {
     RichText::new(icon_char(icon)).font(FontId::new(size, icon_family()))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn icon_char(icon: Icon) -> char {
     char::from_u32(icon as u32).unwrap_or(' ')
+}
+
+/// Microsoft's icon font may not be used on a Mac, so these come from Phosphor.
+#[cfg(target_os = "macos")]
+fn icon_char(icon: Icon) -> char {
+    use egui_phosphor::regular as ph;
+    let glyph = match icon {
+        Icon::Monitor => ph::MONITOR,
+        Icon::Laptop => ph::LAPTOP,
+        Icon::ThisPc => ph::DESKTOP_TOWER,
+        Icon::Gear => ph::GEAR_SIX,
+        Icon::Sound => ph::SPEAKER_HIGH,
+        Icon::Muted => ph::SPEAKER_SLASH,
+        Icon::Send => ph::UPLOAD_SIMPLE,
+        Icon::Receive => ph::DOWNLOAD_SIMPLE,
+        Icon::Expand => ph::ARROWS_OUT_SIMPLE,
+        Icon::Shrink => ph::ARROWS_IN_SIMPLE,
+        Icon::Pin => ph::PUSH_PIN,
+        Icon::Pinned => ph::PUSH_PIN_SLASH,
+        Icon::Keyboard => ph::KEYBOARD,
+        Icon::Mouse => ph::MOUSE,
+        Icon::Clipboard => ph::CLIPBOARD_TEXT,
+        Icon::Speed => ph::GAUGE,
+        Icon::Resolution => ph::FRAME_CORNERS,
+        Icon::Power => ph::POWER,
+        Icon::Link => ph::LINK,
+        Icon::Folder => ph::FOLDER,
+        Icon::Eye => ph::EYE,
+        Icon::Key => ph::KEY,
+        Icon::Person => ph::USER,
+        Icon::Help => ph::QUESTION,
+        Icon::Edit => ph::PENCIL_SIMPLE,
+        Icon::Palette => ph::PALETTE,
+        Icon::Close => ph::X,
+        Icon::More => ph::DOTS_THREE,
+        Icon::Done => ph::CHECK,
+        Icon::Warning => ph::WARNING,
+        Icon::Info => ph::INFO,
+        Icon::Share => ph::SHARE_NETWORK,
+    };
+    glyph.chars().next().unwrap_or(' ')
 }
 
 pub fn draw_icon(painter: &Painter, icon: Icon, center: Pos2, size: f32, color: Color32) {

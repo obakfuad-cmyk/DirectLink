@@ -53,7 +53,8 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())
 }
 
-fn saved_or_address(text: &str) -> Target {
+/// A saved computer by its name, or else an address.
+pub(crate) fn saved_or_address(text: &str) -> Target {
     let book = session::load_peer_book(&session::default_peer_book_path());
     let saved = book.iter().find(|r| r.outbound && r.label.eq_ignore_ascii_case(text)).map(|r| r.peer_id());
     saved.map_or_else(|| Target::Address(text.into()), Target::Saved)

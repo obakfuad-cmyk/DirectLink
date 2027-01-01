@@ -3,8 +3,13 @@ name = "directlink-mac"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+default-run = "directlink-mac"
 
 # Names of their own, because the Windows programs are built into the same folder.
+[[bin]]
+name = "directlink-mac"
+path = "src/main.rs"
+
 [[bin]]
 name = "directlink-mac-cli"
 path = "src/cli_main.rs"
@@ -21,6 +26,18 @@ directlink-net.workspace = true
 directlink-proto.workspace = true
 rustls-pki-types.workspace = true
 tokio.workspace = true
+block2 = "0.6"
+egui.workspace = true
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-video = { version = "0.3", features = ["objc2-metal"] }
+objc2-foundation = "0.3"
+objc2-metal = "0.3"
+objc2-quartz-core = "0.3"
+raw-window-handle = "0.6"
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [lints]
 workspace = true

@@ -9,11 +9,12 @@ pub mod host;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use directlink_crypto::{extract_and_verify_ed25519_cert, DeviceIdentity, PeerBook, PeerId};
-use directlink_net::DirectLinkSession;
+use directlink_net::{discover_lan_hosts, DirectLinkSession, DEFAULT_BEACON_PORT};
 use directlink_proto::{Capabilities, ConnectionTicket, MonitorDescriptor, TicketKind, TICKET_VERSION};
 use rustls_pki_types::CertificateDer;
 
@@ -414,6 +415,41 @@ impl RateMeter {
         let out = (self.frames as f32 / secs, self.bytes as f32 * 8.0 / secs / 1e6);
         *self = Self::default();
         Some(out)
+    }
+}
+
+/// Keep the list of computers on this network current while the launcher is visible.
+pub async fn scan_network(shared: Arc<Shared>, me: PeerId, enabled: Arc<AtomicBool>) {
+    // A computer stays listed through a few lost replies, so that the list does not flicker.
+    let mut seen: Vec<(NearbyPc, Instant)> = Vec::new();
+    let mut tick = tokio::time::interval(Duration::from_secs(3));
+    loop {
+        tick.tick().await;
+        if !enabled.load(Ordering::Relaxed) {
+            continue;
+        }
+        let hosts = discover_lan_hosts(DEFAULT_BEACON_PORT, Duration::from_millis(400))
+            .await
+            .unwrap_or_default();
+        let now = Instant::now();
+        for h in hosts.into_iter().filter(|h| PeerId(h.peer_id) != me) {
+            let pc = NearbyPc {
+                peer_id: PeerId(h.peer_id),
+                name: clean_name(&h.device_name),
+                addr: h.addr,
+                pairing_active: h.pairing_active,
+            };
+            match seen.iter_mut().find(|(p, _)| p.peer_id == pc.peer_id) {
+                Some(entry) => *entry = (pc, now),
+                None => seen.push((pc, now)),
+            }
+        }
+        seen.retain(|(_, at)| now.duration_since(*at) < Duration::from_secs(10));
+        seen.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+        let list: Vec<NearbyPc> = seen.iter().map(|(p, _)| p.clone()).collect();
+        if shared.lock().nearby != list {
+            shared.update(|s| s.nearby = list);
+        }
     }
 }
 

@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod mac;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,6 +27,17 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        #[cfg(target_os = "macos")]
+        Some("mac-app") => match mac::build_app() {
+            Ok(path) => {
+                println!("Built {}", path.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        },
         Some("help") | Some("-h") | Some("--help") => {
             print_help();
             ExitCode::SUCCESS
@@ -42,6 +56,7 @@ fn print_help() {
     println!("  cargo xtask check-env     Inspect MSVC, Windows SDK, and WDK availability");
     println!("  cargo xtask build-driver  Build companion KMDF VHF / UMDF IddCx drivers (requires WDK)");
     println!("  cargo xtask package       Assemble distributable dist/DirectLink-win64/ package");
+    println!("  cargo xtask mac-app       Build dist/DirectLink.app (on a Mac)");
 }
 
 fn find_windows_kits_root() -> Option<PathBuf> {
