@@ -4,5 +4,23 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# Names of their own, because the Windows programs are built into the same folder.
+[[bin]]
+name = "directlink-mac-cli"
+path = "src/cli_main.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+directlink-app.workspace = true
+directlink-core.workspace = true
+directlink-crypto.workspace = true
+directlink-fec.workspace = true
+directlink-files.workspace = true
+directlink-mac-media.workspace = true
+directlink-media.workspace = true
+directlink-net.workspace = true
+directlink-proto.workspace = true
+rustls-pki-types.workspace = true
+tokio.workspace = true
+
 [lints]
 workspace = true

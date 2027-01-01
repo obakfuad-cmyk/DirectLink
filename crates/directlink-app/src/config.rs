@@ -1,4 +1,4 @@
-//! Persistent user configuration for DirectLink (`%LOCALAPPDATA%\DirectLink\config.json`).
+//! Persistent user configuration for DirectLink (`config.json` in `session::config_dir()`).
 
 use std::path::{Path, PathBuf};
 
@@ -62,17 +62,33 @@ pub struct AppConfig {
     /// Send Alt+Tab, the Windows key and similar to the other PC while in full screen.
     pub system_keys_fullscreen: bool,
     pub keyboard_mode: ImePipelineMode,
+    /// On a Mac: the Command key acts as Ctrl on the other PC. Otherwise it is the Windows key.
+    pub command_is_ctrl: bool,
     pub appearance: Appearance,
     /// The "still running in the tray" notice has been shown.
     pub tray_hint_shown: bool,
 }
 
+/// The name the user gave this computer.
+fn computer_name() -> String {
+    #[cfg(target_os = "macos")]
+    let (name, fallback) = (
+        std::process::Command::new("/usr/sbin/scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_owned()),
+        "Mac",
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (name, fallback) = (std::env::var("COMPUTERNAME").ok(), "Windows-PC");
+    name.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| fallback.to_owned())
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
-        let device_name = std::env::var("COMPUTERNAME")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "Windows-PC".to_owned());
+        let device_name = computer_name();
         Self {
             device_name,
             unattended_enabled: false,
@@ -85,6 +101,7 @@ impl Default for AppConfig {
             sync_clipboard: true,
             system_keys_fullscreen: true,
             keyboard_mode: ImePipelineMode::HostHardwareScancode,
+            command_is_ctrl: true,
             appearance: Appearance::System,
             tray_hint_shown: false,
         }

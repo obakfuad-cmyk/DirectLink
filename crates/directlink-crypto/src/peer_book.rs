@@ -133,7 +133,7 @@ impl PeerBook {
         }
         let json = serde_json::to_vec_pretty(self)?;
         let tmp = path.with_extension("peerbook.tmp");
-        std::fs::write(&tmp, &json)?;
+        crate::write_private(&tmp, &json)?;
         std::fs::rename(&tmp, path)?;
         Ok(())
     }

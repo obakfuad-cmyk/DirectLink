@@ -20,6 +20,23 @@ pub use tls::{
     DIRECTLINK_ALPN,
 };
 
+/// Write a file that only the current user may read, because it holds secrets. On Windows, the
+/// user's profile folder already sees to that.
+fn write_private(path: &std::path::Path, content: &[u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut file =
+            std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+        // `mode` has no effect on a file left over from before.
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(content)
+    }
+    #[cfg(not(unix))]
+    std::fs::write(path, content)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +269,21 @@ mod tests {
             Some([0x77; 32])
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn files_with_secrets_are_readable_by_the_user_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("directlink_private_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let (id, book) = (dir.join("identity.dlid"), dir.join("peerbook.json"));
+        DeviceIdentity::load_or_generate(&id).expect("identity");
+        PeerBook::new().save_to_file(&book).expect("book");
+        for path in [&id, &book] {
+            let mode = std::fs::metadata(path).expect("saved").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", path.display());
+        }
+        std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

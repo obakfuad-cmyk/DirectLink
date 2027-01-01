@@ -141,7 +141,7 @@ impl DeviceIdentity {
         content.extend_from_slice(&self.signing_key.to_bytes());
 
         let tmp_path = path.with_extension("dlid.tmp");
-        std::fs::write(&tmp_path, &content)?;
+        crate::write_private(&tmp_path, &content)?;
         std::fs::rename(&tmp_path, path)?;
         Ok(())
     }

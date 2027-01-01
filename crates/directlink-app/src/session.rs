@@ -17,7 +17,7 @@ use directlink_net::DirectLinkSession;
 use directlink_proto::{Capabilities, ConnectionTicket, MonitorDescriptor, TicketKind, TICKET_VERSION};
 use rustls_pki_types::CertificateDer;
 
-use crate::platform::GpuPicture;
+use crate::platform::{GpuPicture, THIS_COMPUTER};
 
 pub const DEFAULT_QUIC_PORT: u16 = 44330;
 /// Longest wait for the other side during the handshake.
@@ -226,6 +226,25 @@ impl Shared {
 }
 
 /// Folder for settings, identity and known computers.
+#[cfg(target_os = "macos")]
+pub fn config_dir() -> PathBuf {
+    home_dir().join("Library/Application Support/DirectLink")
+}
+
+/// Folder for received files.
+#[cfg(target_os = "macos")]
+pub fn default_drop_dir() -> PathBuf {
+    home_dir().join("Downloads/DirectLink")
+}
+
+/// Never a temporary folder: losing the identity would lose every pairing.
+#[cfg(target_os = "macos")]
+fn home_dir() -> PathBuf {
+    std::env::home_dir().filter(|p| p.is_absolute()).expect("the user has a home folder")
+}
+
+/// Folder for settings, identity and known computers.
+#[cfg(not(target_os = "macos"))]
 pub fn config_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA")
         .map(|p| PathBuf::from(p).join("DirectLink"))
@@ -237,6 +256,7 @@ pub fn default_peer_book_path() -> PathBuf {
 }
 
 /// Folder for received files.
+#[cfg(not(target_os = "macos"))]
 pub fn default_drop_dir() -> PathBuf {
     std::env::var_os("USERPROFILE")
         .map(|p| PathBuf::from(p).join("Downloads").join("DirectLink"))
@@ -248,7 +268,7 @@ pub fn default_drop_dir() -> PathBuf {
 pub fn load_identity() -> Result<DeviceIdentity, String> {
     let path = config_dir().join("identity.dlid");
     DeviceIdentity::load_or_generate(&path)
-        .map_err(|e| format!("Could not read this PC's identity from {}: {e}", path.display()))
+        .map_err(|e| format!("Could not read this {THIS_COMPUTER}'s identity from {}: {e}", path.display()))
 }
 
 /// Load the known computers. An unreadable file is kept under another name, because the next save
