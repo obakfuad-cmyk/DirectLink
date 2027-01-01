@@ -21,7 +21,8 @@ DirectLink for Mac, command line
   directlink-mac-cli peers                        List paired PCs
   directlink-mac-cli connect <NAME | ADDRESS> [--seconds N]
                                                   Connect and print measurements
-  directlink-mac-cli test-host [--port N]         Share a test picture, for trying the viewer";
+  directlink-mac-cli test-host [--port N] [--width N --height N]
+                                                  Share a test picture, for trying the viewer";
 
 pub fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -34,7 +35,11 @@ pub fn run() -> ExitCode {
             view(Target::Pair { pin: (*code).into(), address: Some((*address).into()) }, true, None)
         }
         ["connect", target, ..] => view(saved_or_address(target), false, option("--seconds")),
-        ["test-host", ..] => test_host(option("--port").map_or(session::DEFAULT_QUIC_PORT, |p| p as u16)),
+        ["test-host", ..] => test_host(
+            option("--port").map_or(session::DEFAULT_QUIC_PORT, |p| p as u16),
+            // Even numbers, which the video format needs.
+            (option("--width").map_or(1920, |n| n as u32 & !1), option("--height").map_or(1080, |n| n as u32 & !1)),
+        ),
         _ => {
             println!("{USAGE}");
             Ok(())
@@ -150,9 +155,9 @@ fn view(target: Target, pair_only: bool, seconds: Option<u64>) -> Result<(), Str
     result
 }
 
-fn test_host(port: u16) -> Result<(), String> {
+fn test_host(port: u16, size: (u32, u32)) -> Result<(), String> {
     let rt = runtime()?;
-    let options = TestHostOptions { port, beacon_port: Some(DEFAULT_BEACON_PORT), size: (1920, 1080), ..Default::default() };
+    let options = TestHostOptions { port, beacon_port: Some(DEFAULT_BEACON_PORT), size, ..Default::default() };
     let host = rt.block_on(TestHost::start(options))?;
     println!("Sharing a test picture on {}. Code: {}", host.addr, host.pin);
     println!("Press Ctrl+C to stop.");

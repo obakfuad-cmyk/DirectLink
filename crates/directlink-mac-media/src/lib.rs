@@ -5,6 +5,7 @@ pub mod audio;
 pub mod clipboard;
 pub mod decoder;
 pub mod encoder;
+mod sps;
 
 pub use audio::AudioPlayer;
 pub use clipboard::{read_clipboard_text, write_clipboard_text, ClipboardSync};

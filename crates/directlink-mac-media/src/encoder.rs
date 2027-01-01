@@ -204,8 +204,10 @@ unsafe fn append_parameters(out: &mut Vec<u8>, codec: u8, format: &CMFormatDescr
             if status != 0 || data.is_null() {
                 return None;
             }
+            let unit = std::slice::from_raw_parts(data, size);
+            let changed = (codec != DLHW_CODEC_HEVC).then(|| crate::sps::without_reordering(unit)).flatten();
             out.extend([0, 0, 0, 1]);
-            out.extend_from_slice(std::slice::from_raw_parts(data, size));
+            out.extend_from_slice(changed.as_deref().unwrap_or(unit));
         }
         index += 1;
     }
