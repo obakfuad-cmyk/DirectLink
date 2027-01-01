@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 bytes.workspace = true
 directlink-core.workspace = true
+directlink-media.workspace = true
 directlink-proto.workspace = true
 thiserror.workspace = true
 windows.workspace = true

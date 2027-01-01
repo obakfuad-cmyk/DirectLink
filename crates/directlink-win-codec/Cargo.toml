@@ -8,6 +8,7 @@ license.workspace = true
 bytes.workspace = true
 directlink-core.workspace = true
 directlink-fec.workspace = true
+directlink-media.workspace = true
 directlink-proto.workspace = true
 directlink-win-gpu.workspace = true
 smallvec.workspace = true

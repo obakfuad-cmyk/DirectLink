@@ -1,11 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod config;
 mod egui_d3d11;
-// Some fields are only read by the command-line tool and the tests.
-#[allow(dead_code)]
-mod session;
-mod ui;
 mod window;
 
 use std::cell::RefCell;
@@ -32,15 +27,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_NO, IDC_SIZEWE,
 };
 
-use crate::config::{AppConfig, Appearance};
+use directlink_app::config::{AppConfig, Appearance};
 use crate::egui_d3d11::EguiD3d11Renderer;
-use crate::session::client::{start_client, ClientHandle, ClientOptions, StreamPrefs, Target};
-use crate::session::host::{start_host, HostHandle, HostOptions, UnknownPeers, CURSOR_SHAPES};
-use crate::session::{
+use directlink_app::session::client::{start_client, ClientHandle, ClientOptions, StreamPrefs, Target};
+use directlink_app::session::host::{start_host, HostHandle, HostOptions, UnknownPeers, CURSOR_SHAPES};
+use directlink_app::session::{
     clean_name, config_dir, default_drop_dir, default_peer_book_path, load_identity, load_peer_book,
     ClientState, NearbyPc, Pixels, Shared,
 };
-use crate::ui::{AppUi, Model, UiAction};
+use directlink_app::ui::{self, AppUi, Model, UiAction};
 use crate::window::{Route, Window};
 
 thread_local! {

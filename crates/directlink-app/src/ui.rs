@@ -17,7 +17,7 @@ use egui::{
 
 use crate::config::{AppConfig, Appearance, StreamResolution};
 use crate::session::{
-    ApprovalRequest, ClientState, HostPeer, HostState, NearbyPc, StreamStats, Transfer,
+    Approval, ApprovalRequest, ClientState, HostPeer, HostState, NearbyPc, StreamStats, Transfer,
     TransferStatus,
 };
 pub use widgets::{apply_theme, install_fonts};
@@ -64,7 +64,7 @@ pub enum UiAction {
     SetAutostart(bool),
     ShowCode,
     HideCode,
-    AnswerApproval(u64, crate::session::host::Approval),
+    AnswerApproval(u64, Approval),
     DisconnectPeer(u64),
     /// Remove from "Computers".
     ForgetComputer(PeerId),
@@ -794,7 +794,6 @@ fn this_pc_page(ui: &mut Ui, m: &Model, cfg: &mut AppConfig, out: &mut Vec<UiAct
 }
 
 fn approval_dialog(ctx: &Context, a: &ApprovalRequest, out: &mut Vec<UiAction>) {
-    use crate::session::host::Approval;
     dialog(ctx, "approval", 410.0, |ui| {
         badge(ui, Icon::Person, BLUE, 46.0);
         ui.add_space(8.0);

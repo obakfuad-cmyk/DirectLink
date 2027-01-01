@@ -1,14 +1,7 @@
 //! Command-line companion. It shares its modules with the GUI and does not use all of them.
 
-#[allow(dead_code)]
-mod config;
 #[cfg(test)]
 mod egui_d3d11;
-#[allow(dead_code)]
-mod session;
-#[cfg(test)]
-#[allow(dead_code)]
-mod ui;
 
 use std::env;
 use std::process::ExitCode;
@@ -28,10 +21,10 @@ use directlink_win_service::{
     query_input_desktop_name, set_autostart_enabled, uninstall_windows_service,
 };
 
-use crate::config::AppConfig;
-use crate::session::client::{start_client, ClientOptions, StreamPrefs, Target};
-use crate::session::host::{start_host, HostOptions, UnknownPeers};
-use crate::session::{ClientState, Shared};
+use directlink_app::config::AppConfig;
+use directlink_app::session::client::{start_client, ClientOptions, StreamPrefs, Target};
+use directlink_app::session::host::{start_host, HostOptions, UnknownPeers};
+use directlink_app::session::{self, ClientState, Shared};
 
 /// This PC's identity, or an explanation on stderr.
 fn identity() -> Result<DeviceIdentity, ExitCode> {

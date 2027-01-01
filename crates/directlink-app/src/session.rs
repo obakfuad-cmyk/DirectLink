@@ -4,18 +4,20 @@
 //! through [`Shared`], which the UI reads.
 
 pub mod client;
+#[cfg(windows)]
 pub mod host;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use directlink_crypto::{extract_and_verify_ed25519_cert, DeviceIdentity, PeerBook, PeerId};
 use directlink_net::DirectLinkSession;
 use directlink_proto::{Capabilities, ConnectionTicket, MonitorDescriptor, TicketKind, TICKET_VERSION};
-use directlink_win_gpu::Nv12Picture;
 use rustls_pki_types::CertificateDer;
+
+use crate::platform::GpuPicture;
 
 pub const DEFAULT_QUIC_PORT: u16 = 44330;
 /// Longest wait for the other side during the handshake.
@@ -46,6 +48,13 @@ pub struct HostPeer {
     pub peer_id: PeerId,
     pub name: String,
     pub stats: StreamStats,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Approval {
+    Deny,
+    Once,
+    Always,
 }
 
 /// An unknown computer waiting for the person at this PC to decide.
@@ -83,7 +92,7 @@ pub struct StreamStats {
 pub enum Pixels {
     Bgra(Vec<u8>),
     /// In video memory, on the device given in `ClientOptions::gpu`.
-    Gpu(Arc<Nv12Picture>),
+    Gpu(Arc<GpuPicture>),
 }
 
 /// Decoded remote picture.
@@ -352,6 +361,40 @@ pub fn clean_name(name: &str) -> String {
     let s: String = name.chars().filter(|c| !c.is_control()).take(40).collect();
     let s = s.trim();
     if s.is_empty() { "Unnamed PC".into() } else { s.into() }
+}
+
+fn active_status(done: u64, total: u64, started: Instant) -> TransferStatus {
+    TransferStatus::Active {
+        progress: done as f32 / total.max(1) as f32,
+        mb_per_s: done as f32 / 1e6 / started.elapsed().as_secs_f32().max(0.001),
+    }
+}
+
+/// Frames and bytes per second, reported about twice a second.
+struct RateMeter {
+    since: Instant,
+    frames: u32,
+    bytes: usize,
+}
+
+impl Default for RateMeter {
+    fn default() -> Self {
+        Self { since: Instant::now(), frames: 0, bytes: 0 }
+    }
+}
+
+impl RateMeter {
+    fn add(&mut self, bytes: usize) -> Option<(f32, f32)> {
+        self.frames += 1;
+        self.bytes += bytes;
+        let secs = self.since.elapsed().as_secs_f32();
+        if secs < 0.5 {
+            return None;
+        }
+        let out = (self.frames as f32 / secs, self.bytes as f32 * 8.0 / secs / 1e6);
+        *self = Self::default();
+        Some(out)
+    }
 }
 
 #[cfg(test)]

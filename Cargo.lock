@@ -374,6 +374,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "directlink-app"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "directlink-core",
+ "directlink-crypto",
+ "directlink-fec",
+ "directlink-files",
+ "directlink-mac-media",
+ "directlink-net",
+ "directlink-proto",
+ "directlink-win-audio",
+ "directlink-win-capture",
+ "directlink-win-codec",
+ "directlink-win-gpu",
+ "directlink-win-input",
+ "directlink-win-shell",
+ "egui",
+ "egui-phosphor",
+ "quinn",
+ "rand 0.8.8",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "tokio",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "directlink-core"
 version = "0.1.0"
 dependencies = [
@@ -427,6 +458,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "directlink-mac"
+version = "0.1.0"
+
+[[package]]
+name = "directlink-mac-media"
+version = "0.1.0"
+
+[[package]]
+name = "directlink-media"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "thiserror 2.0.30",
+]
+
+[[package]]
 name = "directlink-net"
 version = "0.1.0"
 dependencies = [
@@ -470,6 +517,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "bytes",
+ "directlink-app",
  "directlink-core",
  "directlink-crypto",
  "directlink-fec",
@@ -501,6 +549,7 @@ version = "0.1.0"
 dependencies = [
  "bytes",
  "directlink-core",
+ "directlink-media",
  "directlink-proto",
  "thiserror 2.0.30",
  "windows",
@@ -527,6 +576,7 @@ dependencies = [
  "bytes",
  "directlink-core",
  "directlink-fec",
+ "directlink-media",
  "directlink-proto",
  "directlink-win-gpu",
  "smallvec",
@@ -628,6 +678,15 @@ dependencies = [
  "emath",
  "epaint",
  "nohash-hasher",
+]
+
+[[package]]
+name = "egui-phosphor"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74744068685d20e004d1a4326c48403b6759e325c7fce8c5eeeab93f0a9f67ca"
+dependencies = [
+ "egui",
 ]
 
 [[package]]

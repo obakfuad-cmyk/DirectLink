@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 blake3.workspace = true
 bytes.workspace = true
+directlink-app.workspace = true
 directlink-core.workspace = true
 directlink-crypto.workspace = true
 directlink-fec.workspace = true

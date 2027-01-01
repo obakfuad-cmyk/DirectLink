@@ -20,16 +20,14 @@ use directlink_proto::{
     Capabilities, ControlMessage, Datagram, FileManifestEntry, InputEvent, P0InputDatagram,
     P2FeedbackDatagram, P4ChunkHeader, VideoShardFlags, MAX_CLIPBOARD_TEXT_BYTES, PROTOCOL_VERSION,
 };
-use directlink_win_audio::AudioPlayer;
-use directlink_win_codec::{DecodedPicture, UnifiedVideoDecoder, DLHW_CODEC_HEVC};
-use directlink_win_gpu::D3d11DeviceManager;
-use directlink_win_shell::ClipboardSync;
 use smallvec::smallvec;
 use tokio::io::AsyncReadExt;
 use tokio::sync::{mpsc, oneshot};
 
-use super::host::{active_status, RateMeter};
 use super::*;
+use crate::platform::{
+    AudioPlayer, ClipboardSync, DecodedPicture, Gpu, UnifiedVideoDecoder, DLHW_CODEC_HEVC, MAGIC_DLHW,
+};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
 /// Attempts to get a dropped connection back.
@@ -68,7 +66,7 @@ pub struct ClientOptions {
     /// Use this PC's speakers and clipboard. Off in tests.
     pub use_devices: bool,
     /// GPU to decode on, if any. Pictures stay in its memory, so it must be the one that shows them.
-    pub gpu: Option<D3d11DeviceManager>,
+    pub gpu: Option<Gpu>,
 }
 
 enum Command {
@@ -703,7 +701,7 @@ fn decode_loop(
     generation: u64,
     session: &DirectLinkSession,
     input: &std_mpsc::Receiver<VideoInput>,
-    gpu: Option<D3d11DeviceManager>,
+    gpu: Option<Gpu>,
 ) {
     let mut order = FrameSequencer::new(Instant::now());
     let mut decoder = UnifiedVideoDecoder::with_gpu(gpu);
@@ -767,7 +765,7 @@ fn decode_loop(
                 Arc::new(DecodedFrame { width, height, pixels, seq: shown })
             });
             let decode_ms = started.elapsed().as_secs_f32() * 1000.0;
-            let hardware = data.starts_with(directlink_win_codec::MAGIC_DLHW);
+            let hardware = data.starts_with(MAGIC_DLHW);
             let mut old = None;
             let apply = |s: &mut SessionState| {
                 let st = &mut s.client_stats;

@@ -9,11 +9,11 @@ use directlink_crypto::{DeviceIdentity, PeerBook, PeerId, PeerRecord};
 use directlink_proto::{Capabilities, InputEvent, MonitorDescriptor};
 use directlink_win_gpu::D3d11DeviceManager;
 
-use crate::config::AppConfig;
-use crate::session::client::{start_client, ClientHandle, ClientOptions, StreamPrefs, Target};
-use crate::session::host::{start_host, Approval, HostHandle, HostOptions, UnknownPeers};
-use crate::session::*;
-use crate::ui::{self, AppUi, Model, Page};
+use directlink_app::config::AppConfig;
+use directlink_app::session::client::{start_client, ClientHandle, ClientOptions, StreamPrefs, Target};
+use directlink_app::session::host::{start_host, HostHandle, HostOptions, UnknownPeers};
+use directlink_app::session::*;
+use directlink_app::ui::{self, AppUi, Model, Page};
 
 /// Folder that is removed when the test ends.
 struct TempDir(PathBuf);

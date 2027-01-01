@@ -1,0 +1,39 @@
+[package]
+name = "directlink-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes.workspace = true
+directlink-core.workspace = true
+directlink-crypto.workspace = true
+directlink-fec.workspace = true
+directlink-files.workspace = true
+directlink-net.workspace = true
+directlink-proto.workspace = true
+egui.workspace = true
+quinn.workspace = true
+rand.workspace = true
+rustls-pki-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+directlink-win-audio.workspace = true
+directlink-win-capture.workspace = true
+directlink-win-codec.workspace = true
+directlink-win-gpu.workspace = true
+directlink-win-input.workspace = true
+directlink-win-shell.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+directlink-mac-media.workspace = true
+egui-phosphor = "0.7"
+
+[lints]
+workspace = true

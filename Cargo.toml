@@ -8,6 +8,10 @@ members = [
     "crates/directlink-core",
     "crates/directlink-net",
     "crates/directlink-files",
+    "crates/directlink-media",
+    "crates/directlink-app",
+    "crates/directlink-mac-media",
+    "crates/directlink-mac",
     "crates/directlink-win-gpu",
     "crates/directlink-win-capture",
     "crates/directlink-win-codec",
@@ -34,6 +38,9 @@ directlink-fec = { path = "crates/directlink-fec" }
 directlink-core = { path = "crates/directlink-core" }
 directlink-net = { path = "crates/directlink-net" }
 directlink-files = { path = "crates/directlink-files" }
+directlink-media = { path = "crates/directlink-media" }
+directlink-app = { path = "crates/directlink-app" }
+directlink-mac-media = { path = "crates/directlink-mac-media" }
 directlink-win-gpu = { path = "crates/directlink-win-gpu" }
 directlink-win-capture = { path = "crates/directlink-win-capture" }
 directlink-win-codec = { path = "crates/directlink-win-codec" }

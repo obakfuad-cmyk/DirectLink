@@ -18,9 +18,11 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 
-use crate::codec::{LowDelayAudioCodec, CHANNELS, FRAME_SAMPLES_5MS, SAMPLE_RATE};
+use directlink_media::{
+    AdaptiveAudioJitterBuffer, LowDelayAudioCodec, CHANNELS, FRAME_SAMPLES_5MS, SAMPLE_RATE,
+};
+
 use crate::error::AudioError;
-use crate::jitter::AdaptiveAudioJitterBuffer;
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 /// 100 ns units.

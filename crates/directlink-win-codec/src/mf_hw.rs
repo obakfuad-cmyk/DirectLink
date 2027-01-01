@@ -43,7 +43,7 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
 use windows_core::{Interface, GUID, VARIANT};
 
-use crate::dct_codec::{EncodedDctFrame, RealtimeDctCodec};
+use directlink_media::{EncodedDctFrame, RealtimeDctCodec};
 use crate::error::CodecError;
 use crate::negotiate::classify_encoder_vendor;
 

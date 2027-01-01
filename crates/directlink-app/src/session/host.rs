@@ -73,13 +73,6 @@ pub enum UnknownPeers {
     Ask,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Approval {
-    Deny,
-    Once,
-    Always,
-}
-
 #[derive(Clone)]
 pub struct HostOptions {
     pub bind_addr: SocketAddr,
@@ -907,13 +900,6 @@ async fn receive_file(
         .map_err(|e| format!("The file did not arrive intact: {e}"))
 }
 
-pub(super) fn active_status(done: u64, total: u64, started: Instant) -> TransferStatus {
-    TransferStatus::Active {
-        progress: done as f32 / total.max(1) as f32,
-        mb_per_s: done as f32 / 1e6 / started.elapsed().as_secs_f32().max(0.001),
-    }
-}
-
 async fn receive_input(
     shared: Arc<Shared>,
     session: DirectLinkSession,
@@ -1354,31 +1340,4 @@ fn record_header(len: u32, frame_id: u32, flags: u8) -> [u8; VIDEO_RECORD_HEADER
     h[4..8].copy_from_slice(&frame_id.to_le_bytes());
     h[8] = flags;
     h
-}
-
-/// Frames and bytes per second, reported about twice a second.
-pub(super) struct RateMeter {
-    since: Instant,
-    frames: u32,
-    bytes: usize,
-}
-
-impl Default for RateMeter {
-    fn default() -> Self {
-        Self { since: Instant::now(), frames: 0, bytes: 0 }
-    }
-}
-
-impl RateMeter {
-    pub(super) fn add(&mut self, bytes: usize) -> Option<(f32, f32)> {
-        self.frames += 1;
-        self.bytes += bytes;
-        let secs = self.since.elapsed().as_secs_f32();
-        if secs < 0.5 {
-            return None;
-        }
-        let out = (self.frames as f32 / secs, self.bytes as f32 * 8.0 / secs / 1e6);
-        *self = Self::default();
-        Some(out)
-    }
 }
