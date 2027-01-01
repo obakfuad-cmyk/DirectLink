@@ -553,6 +553,7 @@ dependencies = [
  "directlink-fec",
  "directlink-files",
  "directlink-mac-media",
+ "directlink-media",
  "directlink-net",
  "directlink-proto",
  "directlink-win-audio",

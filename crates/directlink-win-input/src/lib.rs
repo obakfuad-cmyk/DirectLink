@@ -8,10 +8,8 @@ pub mod scancode;
 pub mod vhf_client;
 
 pub use client_capture::ViewportImeGuard;
-pub use injector::{
-    classify_keyboard_route, is_panic_hotkey, CoopInputRouter, KeyboardDispatchRoute,
-    WindowsInputInjector,
-};
+pub use directlink_core::{is_panic_hotkey, CoopInputRouter};
+pub use injector::{classify_keyboard_route, KeyboardDispatchRoute, WindowsInputInjector};
 pub use multi_monitor::{IddCxController, ViewingMode, ViewingModeController};
 pub use scancode::{
     hid_modifier_bit, hid_to_scancode, scancode_to_hid, HID_KEY_BACKSPACE, HID_KEY_F12,

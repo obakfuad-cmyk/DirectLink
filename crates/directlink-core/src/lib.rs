@@ -4,6 +4,7 @@
 pub mod abr;
 pub mod bitrate;
 pub mod frame_order;
+pub mod input_router;
 pub mod input_sync;
 pub mod owd;
 pub mod pacer;
@@ -16,6 +17,7 @@ pub use abr::{
 };
 pub use bitrate::{BitrateAllocator, MonitorMotionState};
 pub use frame_order::FrameSequencer;
+pub use input_router::{is_panic_hotkey, CoopInputRouter, INPUT_WATCHDOG_TIMEOUT_MS};
 pub use input_sync::{HeldInputs, InputReceiver, InputSender};
 pub use owd::{CongestionState, OwdEstimator, OwdSample};
 pub use pacer::{
