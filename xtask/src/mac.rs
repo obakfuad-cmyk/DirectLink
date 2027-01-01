@@ -64,6 +64,7 @@ fn info_plist() -> String {
         ("LSMinimumSystemVersion", "13.0"),
         ("LSApplicationCategoryType", "public.app-category.utilities"),
         ("NSLocalNetworkUsageDescription", "DirectLink finds your computers on this network and connects to them."),
+        ("NSDownloadsFolderUsageDescription", "DirectLink saves the files it receives in Downloads/DirectLink."),
     ]
     .iter()
     .map(|(key, value)| format!("    <key>{key}</key>\n    <string>{value}</string>\n"))

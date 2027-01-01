@@ -49,7 +49,6 @@ struct Pc {
 impl Pc {
     fn new(dir: &Path, name: &str) -> Self {
         let drop_dir = dir.join(format!("{name}_received"));
-        std::fs::create_dir_all(&drop_dir).expect("drop dir");
         Self {
             id: DeviceIdentity::generate(),
             book: Arc::new(RwLock::new(PeerBook::new())),

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use directlink_files::{
-    hash_file_merkle, sanitize_jailed_path, StreamingFileReceiver, CHUNK_SIZE_BYTES,
+    hash_file_merkle, sanitize_jailed_path, FileError, StreamingFileReceiver, CHUNK_SIZE_BYTES,
 };
 use directlink_net::DirectLinkSession;
 use directlink_proto::{ControlMessage, FileManifestEntry, P4ChunkHeader};
@@ -254,8 +254,13 @@ async fn receive_file(
     stream: &mut quinn::RecvStream,
     file: &IncomingFile,
 ) -> Result<(), String> {
-    let dest = sanitize_jailed_path(&shared.drop_dir, &file.name)
-        .map_err(|_| "That file name is not allowed.".to_owned())?;
+    // Made when needed, because macOS asks the user before an app may use Downloads.
+    tokio::task::block_in_place(|| std::fs::create_dir_all(&shared.drop_dir))
+        .map_err(|e| format!("The folder for received files could not be opened: {e}"))?;
+    let dest = sanitize_jailed_path(&shared.drop_dir, &file.name).map_err(|e| match e {
+        FileError::UnsafePath(_) => "That file name is not allowed.".to_owned(),
+        e => format!("The file could not be saved: {e}"),
+    })?;
     let mut rx = StreamingFileReceiver::create(dest, file.size, file.root)
         .map_err(|e| format!("The file could not be saved: {e}"))?;
     open.add(file.transfer_id, clean_name(&file.name), true);
