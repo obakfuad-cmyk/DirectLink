@@ -26,7 +26,7 @@ use crate::session::{
 pub use widgets::{apply_theme, install_fonts};
 use widgets::*;
 
-/// The Mac version only views other PCs so far. It has no sharing, and its own shortcuts.
+/// The Mac has its own shortcuts and wording, and asks for permissions.
 const MAC: bool = cfg!(target_os = "macos");
 const SIDEBAR_WIDTH: f32 = 224.0;
 const CONTENT_WIDTH: f32 = 620.0;
@@ -35,6 +35,13 @@ const BITRATES: [u16; 4] = [20, 50, 100, 200];
 const TOOLBAR_INTRO: f64 = 4.0;
 /// Seconds a finished transfer or a notice stays on screen.
 const NOTICE_TIME: f64 = 6.0;
+
+/// What macOS lets an app do only after the person at the Mac agreed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Permission {
+    ScreenRecording,
+    Accessibility,
+}
 
 /// Everything the UI shows, captured once per frame.
 pub struct Model<'a> {
@@ -53,6 +60,8 @@ pub struct Model<'a> {
     /// Code on display and its remaining seconds.
     pub pairing: Option<&'a (String, u64)>,
     pub autostart: bool,
+    /// What the system does not allow yet. Empty on Windows.
+    pub missing: &'a [Permission],
     pub fullscreen: bool,
     pub drop_dir: &'a str,
     pub now_unix: u64,
@@ -67,6 +76,8 @@ pub enum UiAction {
     DismissError,
     SetSharing(bool),
     SetAutostart(bool),
+    /// Open the place in System Settings where it is given.
+    Grant(Permission),
     ShowCode,
     HideCode,
     AnswerApproval(u64, Approval),
@@ -194,19 +205,14 @@ impl AppUi {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 for (page, icon, label) in [
                     (Page::Computers, Icon::Monitor, "Computers"),
-                    (Page::ThisPc, Icon::ThisPc, "This PC"),
+                    (Page::ThisPc, Icon::ThisPc, if MAC { "This Mac" } else { "This PC" }),
                     (Page::Settings, Icon::Gear, "Settings"),
                 ] {
-                    if MAC && page == Page::ThisPc {
-                        continue;
-                    }
                     if sidebar_item(ui, icon, label, self.page == page).clicked() {
                         self.page = page;
                     }
                 }
-                if !MAC {
-                    ui.with_layout(Layout::bottom_up(Align::Min), |ui| sharing_status(ui, m));
-                }
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| sharing_status(ui, m));
             }));
 
         egui::CentralPanel::default()
@@ -470,9 +476,10 @@ impl AppUi {
 
         section_title(ui, "Shortcuts");
         group(ui, |ui| {
-            let mac: [(_, _, &[&str]); 2] = [
+            let mac: [(_, _, &[&str]); 3] = [
                 ((Icon::Pin, GRAY), "Show or hide the toolbar", &["⌃", "⌘", "M"]),
                 ((Icon::Expand, GRAY), "Full screen", &["⌃", "⌘", "F"]),
+                ((Icon::Close, RED), "Cut off everyone connected to this Mac", &["⌃", "⌥", "⇧", "⌫"]),
             ];
             let windows: [(_, _, &[&str]); 3] = [
                 ((Icon::Pin, GRAY), "Show or hide the toolbar", &["Ctrl", "Shift", "M"]),
@@ -692,7 +699,7 @@ impl AppUi {
 
 fn this_pc_page(ui: &mut Ui, m: &Model, cfg: &mut AppConfig, out: &mut Vec<UiAction>) {
     ui.set_max_width(CONTENT_WIDTH);
-    page_title(ui, "This PC");
+    page_title(ui, &format!("This {THIS_COMPUTER}"));
     ui.add_space(14.0);
     let sharing = matches!(m.host, HostState::Running { .. });
 
@@ -702,20 +709,52 @@ fn this_pc_page(ui: &mut Ui, m: &Model, cfg: &mut AppConfig, out: &mut Vec<UiAct
     }
     group(ui, |ui| {
         let sub = format!("Paired computers can connect to {}", cfg.device_name);
-        row(ui, (Icon::Share, GREEN), "Allow connections to this PC", &sub, |ui| {
+        let label = format!("Allow connections to this {THIS_COMPUTER}");
+        row(ui, (Icon::Share, GREEN), &label, &sub, |ui| {
             let mut on = sharing;
-            if toggle(ui, &mut on, "Allow connections to this PC") {
+            if toggle(ui, &mut on, &label) {
                 out.push(UiAction::SetSharing(on));
             }
         });
         separator(ui);
-        row(ui, (Icon::Power, ORANGE), "Start when I sign in to Windows", "Runs quietly in the notification area", |ui| {
+        let (label, sub) = if MAC {
+            ("Open when I log in", "So that this Mac can be reached after a restart")
+        } else {
+            ("Start when I sign in to Windows", "Runs quietly in the notification area")
+        };
+        row(ui, (Icon::Power, ORANGE), label, sub, |ui| {
             let mut on = m.autostart;
-            if toggle(ui, &mut on, "Start when I sign in to Windows") {
+            if toggle(ui, &mut on, label) {
                 out.push(UiAction::SetAutostart(on));
             }
         });
     });
+
+    if !m.missing.is_empty() {
+        section_title(ui, "macOS needs your permission");
+        group(ui, |ui| {
+            for (i, permission) in m.missing.iter().enumerate() {
+                if i > 0 {
+                    separator(ui);
+                }
+                let (icon, name, sub) = match permission {
+                    Permission::ScreenRecording => {
+                        ((Icon::Eye, BLUE), "Screen & System Audio Recording", "Until then, others see and hear nothing")
+                    }
+                    Permission::Accessibility => {
+                        ((Icon::Mouse, INDIGO), "Accessibility", "Until then, others can look but not control")
+                    }
+                };
+                row(ui, icon, name, sub, |ui| {
+                    if button(ui, "Allow", ButtonKind::Primary).clicked() {
+                        out.push(UiAction::Grant(*permission));
+                    }
+                });
+            }
+        });
+        ui.add_space(4.0);
+        hint(ui, "Turn DirectLink on in System Settings. After allowing screen recording, quit and open DirectLink again.");
+    }
 
     if let HostState::Running { link, .. } = m.host {
         section_title(ui, "Add a computer");
@@ -806,7 +845,7 @@ fn this_pc_page(ui: &mut Ui, m: &Model, cfg: &mut AppConfig, out: &mut Vec<UiAct
                 }
             });
             separator(ui);
-            row(ui, (Icon::Link, BLUE), "Connection link", "For networks where this PC can't be found. Valid for a day", |ui| {
+            row(ui, (Icon::Link, BLUE), "Connection link", &format!("For networks where this {THIS_COMPUTER} can't be found. Valid for a day"), |ui| {
                 if button(ui, "Copy link", ButtonKind::Normal).clicked() {
                     out.push(UiAction::Copy(link.clone()));
                 }
@@ -836,9 +875,9 @@ fn approval_dialog(ctx: &Context, a: &ApprovalRequest, out: &mut Vec<UiAction>) 
     dialog(ctx, "approval", 410.0, |ui| {
         badge(ui, Icon::Person, BLUE, 46.0);
         ui.add_space(8.0);
-        dialog_title(ui, &format!("Let \"{}\" connect to this PC?", a.name));
+        dialog_title(ui, &format!("Let \"{}\" connect to this {THIS_COMPUTER}?", a.name));
         ui.add_space(6.0);
-        hint(ui, "It could see and control this PC. Only accept if you know who is asking.");
+        hint(ui, &format!("It could see and control this {THIS_COMPUTER}. Only accept if you know who is asking."));
         ui.add_space(18.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let mut answer = None;
@@ -968,6 +1007,7 @@ mod tests {
             peers: &[],
             pairing: None,
             autostart: false,
+            missing: &[],
             fullscreen: false,
             drop_dir: "",
             now_unix: 0,

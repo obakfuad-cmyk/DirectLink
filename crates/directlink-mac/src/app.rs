@@ -1,6 +1,7 @@
 //! The app: takes input from the window, runs the session and draws the result.
 
 use std::cell::RefCell;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -12,12 +13,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use directlink_app::config::{AppConfig, Appearance};
 use directlink_app::platform::Gpu;
 use directlink_app::session::client::{start_client, ClientHandle, ClientOptions, StreamPrefs, Target};
+use directlink_app::session::host::{start_host, HostHandle, HostOptions, UnknownPeers};
 use directlink_app::session::{
     config_dir, default_drop_dir, default_peer_book_path, load_identity, load_peer_book, scan_network,
-    ClientState, HostState, Shared,
+    ClientState, Shared,
 };
-use directlink_app::ui::{self, AppUi, Model, UiAction};
+use directlink_app::ui::{self, AppUi, Model, Permission, UiAction};
 use directlink_crypto::{DeviceIdentity, PeerBook, PeerId, PeerRecord};
+use directlink_mac_host::permissions;
 use directlink_mac_media::{read_clipboard_text, write_clipboard_text};
 use directlink_net::DEFAULT_BEACON_PORT;
 use directlink_proto::{Capabilities, ImePipelineMode};
@@ -33,7 +36,10 @@ use winit::window::{CursorIcon, Fullscreen, Theme, Window, WindowId};
 use crate::cli::saved_or_address;
 use crate::input::{Input, Route};
 use crate::metal::{fit, Renderer, Scene};
-use crate::window::{fatal_message, pick_files, set_title_color, Awake, ModifierEvent, ModifierWatch, Surface};
+use crate::window::{
+    fatal_message, hide_app, open_privacy_settings, opens_at_login, pick_files, pick_files_for, set_opens_at_login,
+    set_title_color, show_app, Awake, MenuChoice, ModifierEvent, ModifierWatch, PanicKey, StatusItem, Surface,
+};
 
 /// Pointer shapes in the order in which the host numbers them. The Mac has no "up arrow".
 const CURSOR_SHAPES: [CursorIcon; 14] = [
@@ -95,9 +101,17 @@ struct Screen {
     _modifiers: ModifierWatch,
 }
 
+/// What macOS shows and does while this Mac is shared.
+struct Sharing {
+    _menu: Option<StatusItem>,
+    _panic: Option<PanicKey>,
+    _awake: Awake,
+}
+
 struct App {
     // Fields are dropped in order: the session before the runtime it runs on.
     client: Option<ClientHandle>,
+    host: Option<HostHandle>,
     rt: Option<tokio::runtime::Runtime>,
     shared: Arc<Shared>,
     identity: DeviceIdentity,
@@ -121,6 +135,14 @@ struct App {
     /// Covered by other windows or minimized.
     hidden: bool,
     awake: Option<Awake>,
+    /// Exists while this Mac is shared.
+    sharing: Option<Sharing>,
+    opens_at_login: bool,
+    approval_shown: Option<u64>,
+    choices: (Sender<MenuChoice>, Receiver<MenuChoice>),
+    /// Files chosen for a viewer. `choosing` is set while the panel for that is open.
+    chosen: (Sender<(u64, Vec<PathBuf>)>, Receiver<(u64, Vec<PathBuf>)>),
+    choosing: bool,
     title: String,
     cursor: Option<CursorIcon>,
     ime_allowed: bool,
@@ -140,6 +162,7 @@ impl App {
         ui::install_fonts(&ctx);
         Ok(Self {
             client: None,
+            host: None,
             rt: Some(rt),
             shared,
             identity,
@@ -159,6 +182,12 @@ impl App {
             redraw_at: None,
             hidden: false,
             awake: None,
+            sharing: None,
+            opens_at_login: opens_at_login(),
+            approval_shown: None,
+            choices: channel(),
+            chosen: channel(),
+            choosing: false,
             title: String::new(),
             cursor: Some(CursorIcon::Default),
             ime_allowed: false,
@@ -186,11 +215,15 @@ impl App {
         });
         self.screen = Some(Screen { window, surface, _modifiers: modifiers });
         self.apply_appearance();
+        if self.cfg.unattended_enabled {
+            self.start_sharing();
+        }
         Ok(())
     }
 
     fn shut_down(&mut self) {
         self.client = None;
+        self.stop_sharing();
         if let Some(rt) = self.rt.take() {
             // Time for the goodbye message to go out.
             std::thread::sleep(Duration::from_millis(150));
@@ -209,7 +242,24 @@ impl App {
             (i.take(), i.modifiers)
         };
         if happened.close {
-            return event_loop.exit();
+            if self.host.is_none() {
+                return event_loop.exit();
+            }
+            self.client = None;
+            hide_app();
+        }
+        let choices: Vec<MenuChoice> = self.choices.1.try_iter().collect();
+        for choice in choices {
+            match choice {
+                MenuChoice::Open => show_app(),
+                MenuChoice::StopSharing => self.set_sharing(false),
+                MenuChoice::Panic if self.host.is_some() => {
+                    self.set_sharing(false);
+                    self.ui.notify(&self.ctx, "Everyone was disconnected and sharing is off.");
+                    show_app();
+                }
+                MenuChoice::Panic => {}
+            }
         }
         if happened.toggle_toolbar {
             self.ui.toggle_toolbar();
@@ -227,6 +277,22 @@ impl App {
         }
         let picked: Vec<PathBuf> = self.picked.1.try_iter().flatten().collect();
         self.send_files([happened.dropped, picked].concat());
+        if let Ok((conn, files)) = self.chosen.1.try_recv() {
+            self.choosing = false;
+            if let Some(h) = &self.host {
+                h.send_files(conn, files);
+            }
+        }
+        let request = self.shared.lock().file_request.take();
+        if let Some(conn) = request {
+            self.choose_files_for(conn);
+        }
+        // Someone is asking to connect: the question must be seen.
+        let approval = self.shared.lock().approval.as_ref().map(|a| a.id);
+        if approval.is_some() && approval != self.approval_shown {
+            show_app();
+        }
+        self.approval_shown = approval;
         self.scan.store(!self.hidden && self.client.is_none(), Ordering::Relaxed);
         if self.hidden {
             self.redraw_at = None;
@@ -250,9 +316,12 @@ impl App {
             ..Default::default()
         };
 
-        let (client, stats, caps, monitors, active_monitor, cursor, frame, transfers, nearby) = {
+        let (host, host_peers, approval, client, stats, caps, monitors, active_monitor, cursor, frame, transfers, nearby) = {
             let s = self.shared.lock();
             (
+                s.host.clone(),
+                s.host_peers.clone(),
+                s.approval.clone(),
                 s.client.clone(),
                 s.client_stats.clone(),
                 s.client_caps,
@@ -272,7 +341,7 @@ impl App {
             self.client = None;
         }
         if connected != self.awake.is_some() {
-            self.awake = connected.then(Awake::new);
+            self.awake = connected.then(Awake::viewing);
         }
         let title = match &client {
             ClientState::Connected { name } => format!("{name} – DirectLink"),
@@ -285,10 +354,16 @@ impl App {
 
         let peers: Vec<_> = self.peer_book.read().map(|b| b.iter().cloned().collect()).unwrap_or_default();
         let drop_dir = self.shared.drop_dir.display().to_string();
+        let pairing = self.host.as_ref().and_then(HostHandle::active_pairing_pin);
+        let missing = if self.host.is_some() { missing_permissions() } else { Vec::new() };
+        if !missing.is_empty() {
+            // Notices when they are given.
+            self.ctx.request_repaint_after(Duration::from_secs(1));
+        }
         let model = Model {
-            host: &HostState::Off,
-            host_peers: &[],
-            approval: None,
+            host: &host,
+            host_peers: &host_peers,
+            approval: approval.as_ref(),
             client: &client,
             stats: &stats,
             caps,
@@ -298,8 +373,9 @@ impl App {
             transfers: &transfers,
             nearby: &nearby,
             peers: &peers,
-            pairing: None,
-            autostart: false,
+            pairing: pairing.as_ref(),
+            autostart: self.opens_at_login,
+            missing: &missing,
             fullscreen,
             drop_dir: &drop_dir,
             now_unix: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs(),
@@ -395,6 +471,12 @@ impl App {
         if let Err(e) = self.cfg.save(&self.cfg_path) {
             self.ui.notify(&self.ctx, format!("Settings could not be saved: {e}"));
         }
+        if let Some(h) = &self.host {
+            if old.permissions != self.cfg.permissions {
+                h.set_permissions(self.cfg.capabilities());
+            }
+            h.set_unknown_peers(unknown_peers(&self.cfg));
+        }
         if let Some(c) = &self.client {
             if stream_prefs(&old) != stream_prefs(&self.cfg) {
                 c.set_stream(stream_prefs(&self.cfg), None);
@@ -404,6 +486,75 @@ impl App {
         }
         if old.appearance != self.cfg.appearance {
             self.apply_appearance();
+        }
+        // The name is announced from startup, so restart unless that would cut someone off.
+        if old.device_name != self.cfg.device_name && self.host.is_some() {
+            if self.shared.lock().host_peers.is_empty() {
+                self.stop_sharing();
+                self.start_sharing();
+            } else {
+                self.ui.notify(&self.ctx, "The new name is used once everyone has disconnected and sharing restarts.");
+            }
+        }
+    }
+
+    fn start_sharing(&mut self) {
+        let Some(rt) = &self.rt else { return };
+        let opts = HostOptions {
+            bind_addr: SocketAddr::from(([0, 0, 0, 0], self.cfg.listen_port)),
+            beacon_port: DEFAULT_BEACON_PORT,
+            device_name: self.cfg.device_name.clone(),
+            unknown_peers: unknown_peers(&self.cfg),
+            permissions: self.cfg.capabilities(),
+            peer_book: Arc::clone(&self.peer_book),
+            peer_book_path: default_peer_book_path(),
+            synthetic: false,
+        };
+        // A failure is shown on the "This Mac" page.
+        self.host = start_host(rt.handle(), self.identity.clone(), Arc::clone(&self.shared), opts).ok();
+        if self.host.is_none() {
+            return;
+        }
+        let report = || {
+            let (tx, waker) = (self.choices.0.clone(), self.waker.clone());
+            move |choice| {
+                let _ = tx.send(choice);
+                waker.wake();
+            }
+        };
+        let panic = report();
+        self.sharing = Some(Sharing {
+            _menu: StatusItem::new(report()),
+            _panic: PanicKey::new(move || panic(MenuChoice::Panic)),
+            _awake: Awake::sharing(),
+        });
+        if self.sharing.as_ref().is_some_and(|s| s._panic.is_none()) {
+            self.ui.notify(&self.ctx, "Another app uses ⌃⌥⇧⌫. Use the menu bar to stop sharing at once.");
+        }
+    }
+
+    fn stop_sharing(&mut self) {
+        self.host = None;
+        self.sharing = None;
+    }
+
+    /// Turn sharing on or off and remember the choice.
+    fn set_sharing(&mut self, on: bool) {
+        if on {
+            self.start_sharing();
+        } else {
+            self.stop_sharing();
+        }
+        self.cfg.unattended_enabled = on;
+        if let Err(e) = self.cfg.save(&self.cfg_path) {
+            self.ui.notify(&self.ctx, format!("Settings could not be saved: {e}"));
+        }
+    }
+
+    fn choose_files_for(&mut self, conn: u64) {
+        if !std::mem::replace(&mut self.choosing, true) {
+            let waker = self.waker.clone();
+            pick_files_for(conn, self.chosen.0.clone(), move || waker.wake());
         }
     }
 
@@ -446,15 +597,55 @@ impl App {
             UiAction::Copy(text) => {
                 write_clipboard_text(&text);
             }
-            // The Mac does not share its screen yet, and the interface does not offer these.
-            UiAction::SetSharing(_)
-            | UiAction::SetAutostart(_)
-            | UiAction::ShowCode
-            | UiAction::HideCode
-            | UiAction::AnswerApproval(..)
-            | UiAction::DisconnectPeer(_)
-            | UiAction::SendFilesTo(_)
-            | UiAction::RevokeAccess(_) => {}
+            UiAction::SetSharing(on) => self.set_sharing(on),
+            UiAction::SetAutostart(on) => {
+                if let Err(e) = set_opens_at_login(on) {
+                    self.ui.notify(&self.ctx, format!("macOS did not accept the change: {e}"));
+                }
+                self.opens_at_login = opens_at_login();
+            }
+            // macOS asks the first time. After that, its settings are the only way.
+            UiAction::Grant(Permission::ScreenRecording) => {
+                if !permissions::request_screen_recording() {
+                    open_privacy_settings("Privacy_ScreenCapture");
+                }
+            }
+            UiAction::Grant(Permission::Accessibility) => {
+                if !permissions::request_control() {
+                    open_privacy_settings("Privacy_Accessibility");
+                }
+            }
+            UiAction::ShowCode => {
+                if let Some(h) = &self.host {
+                    h.open_pairing_window();
+                }
+            }
+            UiAction::HideCode => {
+                if let Some(h) = &self.host {
+                    h.close_pairing_window();
+                }
+            }
+            UiAction::AnswerApproval(id, answer) => {
+                if let Some(h) = &self.host {
+                    h.answer_approval(id, answer);
+                }
+            }
+            UiAction::DisconnectPeer(conn) => {
+                if let Some(h) = &self.host {
+                    h.disconnect(conn);
+                }
+            }
+            UiAction::SendFilesTo(conn) => self.choose_files_for(conn),
+            UiAction::RevokeAccess(id) => {
+                self.edit_peer(id, |r| {
+                    r.trusted = false;
+                    r.unattended_allowed = false;
+                    r.outbound
+                });
+                if let Some(h) = &self.host {
+                    h.disconnect_peer(id);
+                }
+            }
         }
         self.redraw_at = Some(Instant::now());
     }
@@ -491,10 +682,20 @@ impl App {
     }
 
     fn send_files(&mut self, files: Vec<PathBuf>) {
-        let connected = matches!(self.shared.lock().client, ClientState::Connected { .. });
-        match &self.client {
-            _ if files.is_empty() => {}
-            Some(c) if connected => files.into_iter().for_each(|f| c.send_file(f)),
+        if files.is_empty() {
+            return;
+        }
+        let (connected, viewer) = {
+            let s = self.shared.lock();
+            let viewer = match s.host_peers.as_slice() {
+                [only] => Some(only.conn_id),
+                _ => None,
+            };
+            (matches!(s.client, ClientState::Connected { .. }), viewer)
+        };
+        match (&self.client, &self.host, viewer) {
+            (Some(c), ..) if connected => files.into_iter().for_each(|f| c.send_file(f)),
+            (_, Some(h), Some(conn)) => h.send_files(conn, files),
             _ => self.ui.notify(&self.ctx, "Connect to a computer first, then drop files here to send them."),
         }
     }
@@ -580,6 +781,25 @@ impl ApplicationHandler for App {
     /// Also runs for ⌘Q.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.shut_down();
+    }
+}
+
+fn missing_permissions() -> Vec<Permission> {
+    let mut missing = Vec::new();
+    if !permissions::can_record_screen() {
+        missing.push(Permission::ScreenRecording);
+    }
+    if !permissions::can_control() {
+        missing.push(Permission::Accessibility);
+    }
+    missing
+}
+
+fn unknown_peers(cfg: &AppConfig) -> UnknownPeers {
+    if cfg.trusted_only_unattended {
+        UnknownPeers::Reject
+    } else {
+        UnknownPeers::Ask
     }
 }
 

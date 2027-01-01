@@ -1,4 +1,4 @@
-//! Hardware encoding to the `DLHW` format. So far only the tests and the test host use it.
+//! Hardware encoding to the `DLHW` format.
 
 use std::ptr::{null, null_mut, NonNull};
 use std::sync::{Arc, Mutex};
@@ -9,15 +9,20 @@ use objc2_core_media::{
     CMVideoFormatDescriptionGetHEVCParameterSetAtIndex,
 };
 use objc2_core_video::{
-    kCVPixelBufferIOSurfacePropertiesKey, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-    CVPixelBuffer, CVPixelBufferCreate, CVPixelBufferGetBaseAddressOfPlane,
+    kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferTransferFunction_ITU_R_709_2,
+    kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    CVPixelBuffer, CVPixelBufferCreate, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetHeight,
+    CVPixelBufferGetWidth,
     CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
     CVPixelBufferUnlockBaseAddress,
 };
 use objc2_video_toolbox::{
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
-    kVTCompressionPropertyKey_RealTime, kVTEncodeFrameOptionKey_ForceKeyFrame, VTCompressionSession,
-    VTEncodeInfoFlags, VTSessionSetProperty,
+    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_MaxKeyFrameInterval, kVTCompressionPropertyKey_ProfileLevel,
+    kVTCompressionPropertyKey_RealTime, kVTCompressionPropertyKey_TransferFunction,
+    kVTCompressionPropertyKey_YCbCrMatrix, kVTEncodeFrameOptionKey_ForceKeyFrame,
+    kVTProfileLevel_H264_High_AutoLevel, VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
 };
 
 use crate::decoder::{DLHW_CODEC_HEVC, MAGIC_DLHW};
@@ -34,6 +39,7 @@ pub struct VideoToolboxEncoder {
     width: u32,
     height: u32,
     frame: i64,
+    bits_per_second: i32,
 }
 
 // SAFETY: A session may be used from any thread, as long as it is one at a time.
@@ -76,13 +82,46 @@ impl VideoToolboxEncoder {
             set(kVTCompressionPropertyKey_RealTime, CFBoolean::new(true).as_ref());
             set(kVTCompressionPropertyKey_AllowFrameReordering, CFBoolean::new(false).as_ref());
             set(kVTCompressionPropertyKey_AverageBitRate, CFNumber::new_i32(bits_per_second).as_ref());
-            Some(Self { session, output, codec, width, height, frame: 0 })
+            set(kVTCompressionPropertyKey_ExpectedFrameRate, CFNumber::new_i32(60).as_ref());
+            // Complete pictures are large. They are sent only when a viewer needs one.
+            set(kVTCompressionPropertyKey_MaxKeyFrameInterval, CFNumber::new_i32(i32::MAX).as_ref());
+            set(kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_ITU_R_709_2.as_ref());
+            set(kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_ITU_R_709_2.as_ref());
+            set(kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2.as_ref());
+            if codec != DLHW_CODEC_HEVC {
+                set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel.as_ref());
+            }
+            Some(Self { session, output, codec, width, height, frame: 0, bits_per_second })
+        }
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    pub fn set_bitrate(&mut self, bits_per_second: i32) {
+        if bits_per_second != self.bits_per_second {
+            self.bits_per_second = bits_per_second;
+            let value = CFNumber::new_i32(bits_per_second);
+            // SAFETY: The property takes a number.
+            unsafe {
+                let _ = VTSessionSetProperty(&self.session, kVTCompressionPropertyKey_AverageBitRate, Some(value.as_ref()));
+            }
         }
     }
 
     /// Encode one picture, including the `DLHW` header.
     pub fn encode_bgra(&mut self, bgra: &[u8], keyframe: bool) -> Option<Vec<u8>> {
         let image = nv12_buffer(bgra, self.width as usize, self.height as usize)?;
+        self.encode_buffer(&image, keyframe)
+    }
+
+    /// The same for an NV12 picture of this encoder's size in video memory. The first picture has
+    /// to be a keyframe.
+    pub fn encode_buffer(&mut self, image: &CVPixelBuffer, keyframe: bool) -> Option<Vec<u8>> {
+        if (CVPixelBufferGetWidth(image), CVPixelBufferGetHeight(image)) != (self.width as usize, self.height as usize) {
+            return None;
+        }
         // SAFETY: The option has the documented type. The frame is complete, and its callback has
         // run, once `complete_frames` returns.
         let sample = unsafe {
@@ -93,7 +132,7 @@ impl VideoToolboxEncoder {
             let time = CMTime::new(self.frame, 60);
             self.frame += 1;
             let status = self.session.encode_frame(
-                &image,
+                image,
                 time,
                 CMTime::new(1, 60),
                 Some(options.as_opaque()),

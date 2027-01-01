@@ -10,6 +10,7 @@ members = [
     "crates/directlink-files",
     "crates/directlink-media",
     "crates/directlink-app",
+    "crates/directlink-mac-host",
     "crates/directlink-mac-media",
     "crates/directlink-mac",
     "crates/directlink-win-gpu",
@@ -40,6 +41,7 @@ directlink-net = { path = "crates/directlink-net" }
 directlink-files = { path = "crates/directlink-files" }
 directlink-media = { path = "crates/directlink-media" }
 directlink-app = { path = "crates/directlink-app" }
+directlink-mac-host = { path = "crates/directlink-mac-host" }
 directlink-mac-media = { path = "crates/directlink-mac-media" }
 directlink-win-gpu = { path = "crates/directlink-win-gpu" }
 directlink-win-capture = { path = "crates/directlink-win-capture" }

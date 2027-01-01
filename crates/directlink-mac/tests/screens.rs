@@ -10,7 +10,7 @@ use directlink_app::platform::GpuPicture;
 use directlink_app::session::{
     ClientState, DecodedFrame, HostState, NearbyPc, Pixels, StreamStats, Transfer, TransferStatus,
 };
-use directlink_app::ui::{self, AppUi, Model, Page};
+use directlink_app::ui::{self, AppUi, Model, Page, Permission};
 use directlink_crypto::{PeerId, PeerRecord};
 use directlink_mac::metal::{fit, Renderer, Scene};
 use directlink_mac::test_host::test_picture;
@@ -141,6 +141,7 @@ fn every_screen_renders() {
         peers: &peers,
         pairing: None,
         autostart: false,
+        missing: &[],
         fullscreen: false,
         drop_dir: "/Users/me/Downloads/DirectLink",
         now_unix: now,
@@ -177,6 +178,13 @@ fn every_screen_renders() {
         shot("add", Page::Computers, true, &base);
         shot("failed", Page::Computers, false, &Model { client: &failed, ..base });
         shot("connecting", Page::Computers, false, &Model { client: &connecting, ..base });
+        shot("this_mac_off", Page::ThisPc, false, &base);
+        let missing = [Permission::ScreenRecording, Permission::Accessibility];
+        let pairing = ("482917".to_owned(), 272u64);
+        let running = HostState::Running { addr: "0.0.0.0:44330".parse().expect("addr"), link: "dl1://X".into() };
+        let sharing = Model { host: &running, ..base };
+        shot("this_mac_permissions", Page::ThisPc, false, &Model { missing: &missing, ..sharing });
+        shot("this_mac", Page::ThisPc, false, &Model { pairing: Some(&pairing), ..sharing });
         shot("settings", Page::Settings, false, &base);
         let streaming = Model { client: &connected, transfers: &transfers, ..base };
         shot("stream", Page::Computers, false, &streaming);

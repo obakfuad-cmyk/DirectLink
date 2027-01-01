@@ -61,7 +61,7 @@ fn info_plist() -> String {
         ("CFBundleInfoDictionaryVersion", "6.0"),
         ("CFBundleShortVersionString", env!("CARGO_PKG_VERSION")),
         ("CFBundleVersion", env!("CARGO_PKG_VERSION")),
-        ("LSMinimumSystemVersion", "12.0"),
+        ("LSMinimumSystemVersion", "13.0"),
         ("LSApplicationCategoryType", "public.app-category.utilities"),
         ("NSLocalNetworkUsageDescription", "DirectLink finds your computers on this network and connects to them."),
     ]

@@ -5,7 +5,7 @@
 
 pub mod client;
 mod files;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub mod host;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};

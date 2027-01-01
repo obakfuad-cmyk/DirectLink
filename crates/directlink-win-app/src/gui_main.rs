@@ -362,6 +362,7 @@ impl App {
             peers: &peers,
             pairing: pairing.as_ref(),
             autostart: self.autostart,
+            missing: &[],
             fullscreen: self.window.is_fullscreen(),
             drop_dir: &drop_dir,
             now_unix: SystemTime::now()
@@ -543,6 +544,7 @@ impl App {
             UiAction::DismissError => self.shared.update(|s| s.client = ClientState::Idle),
             UiAction::SetSharing(on) => self.set_sharing(on),
             UiAction::SetAutostart(on) => self.set_autostart(on),
+            UiAction::Grant(_) => {} // Windows needs no permissions
             UiAction::ShowCode => {
                 if let Some(h) = &self.host {
                     h.open_pairing_window();

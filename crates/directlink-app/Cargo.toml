@@ -33,6 +33,7 @@ windows.workspace = true
 windows-core.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+directlink-mac-host.workspace = true
 directlink-mac-media.workspace = true
 egui-phosphor = "0.7"
 kurbo = "0.11"

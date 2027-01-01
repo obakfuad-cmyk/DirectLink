@@ -30,7 +30,7 @@ const CHARACTERS: [std::ops::RangeInclusive<u32>; 9] = [
     0x2122..=0x2122,
     0x2190..=0x2199,
     0x21E7..=0x21E7,
-    0x2303..=0x2327,
+    0x2303..=0x232B,
 ];
 
 pub fn definitions(semibold: FontFamily, icons: FontFamily) -> FontDefinitions {
@@ -168,7 +168,7 @@ mod tests {
         let file = std::fs::read(SYSTEM_FONT).expect("system font");
         let fonts = [400.0, 600.0].map(|w| instance(&file, w).expect("instance"));
         let [regular, bold] = [&fonts[0], &fonts[1]].map(|f| FontRef::new(f).expect("readable"));
-        for c in "Agé×·…’⌃⌘⇧⌥€".chars() {
+        for c in "Agé×·…’⌃⌘⇧⌥⌫⌥€".chars() {
             assert!(regular.charmap().map(c).is_some(), "{c}");
         }
         let width = |f: &FontRef| {

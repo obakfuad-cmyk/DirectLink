@@ -20,6 +20,7 @@ directlink-core.workspace = true
 directlink-crypto.workspace = true
 directlink-fec.workspace = true
 directlink-files.workspace = true
+directlink-mac-host.workspace = true
 directlink-mac-media.workspace = true
 directlink-media.workspace = true
 directlink-net.workspace = true
@@ -37,6 +38,7 @@ objc2-core-video = { version = "0.3", features = ["objc2-metal"] }
 objc2-foundation = "0.3"
 objc2-metal = "0.3"
 objc2-quartz-core = "0.3"
+objc2-service-management = "0.3"
 raw-window-handle = "0.6"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 

@@ -30,6 +30,9 @@ use crate::platform::ClipboardSync;
 #[cfg(windows)]
 #[path = "host_windows.rs"]
 mod system;
+#[cfg(target_os = "macos")]
+#[path = "host_mac.rs"]
+mod system;
 
 #[cfg(windows)]
 pub use system::CURSOR_SHAPES;
@@ -960,7 +963,11 @@ async fn send_video(
         let packet = tokio::select! {
             p = frames.recv() => match p {
                 Some(p) => p,
-                None => return,
+                None => {
+                    // Capture has ended for good, which on a Mac its user can bring about.
+                    session.inner().close(CLOSE_REMOVED.into(), b"capture ended");
+                    return;
+                }
             },
             _ = tokio::time::sleep(Duration::from_millis(50)), if !idle_marked => {
                 idle_marked = true;
