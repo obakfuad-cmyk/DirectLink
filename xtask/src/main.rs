@@ -187,7 +187,7 @@ DirectLink 0.1.0 for Windows x64
 
 Remote desktop between your own PCs. No account and no central server.
 
-Both PCs must run this version. It cannot talk to earlier builds.
+Both computers must run this version. It also works with DirectLink for Mac.
 
 Connect two PCs
 ---------------
@@ -206,7 +206,8 @@ To reach the PC after a restart, also turn on `Start when I sign in to Windows` 
 While connected
 ---------------
 - Move the pointer to the top edge for the toolbar: monitors, quality, sound, files, full screen.
-- Drop files on the window to send them. They arrive in `Downloads\\DirectLink`.
+- Drop files on the window to send them, or get files with the download button in the toolbar.
+  They arrive in `Downloads\\DirectLink`.
 - Ctrl+Shift+M                  Show or hide the toolbar
 - Ctrl+Alt+Shift+F              Full screen
 - Ctrl+Alt+Shift+Backspace      On the PC being controlled: cut everyone off at once
