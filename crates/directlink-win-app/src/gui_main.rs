@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -117,6 +118,8 @@ struct App {
     redraw_at: Option<Instant>,
     shown_seq: u64,
     approval_shown: Option<u64>,
+    /// Files chosen for a connected computer. `None` while no dialog for that is open.
+    chosen: Option<Receiver<(u64, Vec<PathBuf>)>>,
     title: String,
 }
 
@@ -174,6 +177,7 @@ impl App {
             redraw_at: None,
             shown_seq: 0,
             approval_shown: None,
+            chosen: None,
             title: String::new(),
         };
         app.apply_appearance();
@@ -260,6 +264,17 @@ impl App {
         }
         if !dropped.is_empty() {
             self.send_files(dropped);
+        }
+
+        if let Some((conn, files)) = self.chosen.as_ref().and_then(|c| c.try_recv().ok()) {
+            self.chosen = None;
+            if let Some(h) = &self.host {
+                h.send_files(conn, files);
+            }
+        }
+        let request = self.shared.lock().file_request.take();
+        if let Some(conn) = request {
+            self.choose_files_for(conn);
         }
 
         // Someone is asking to connect: the question must be seen.
@@ -572,6 +587,12 @@ impl App {
                 let files = self.window.pick_files();
                 self.send_files(files);
             }
+            UiAction::RequestFiles => {
+                if let Some(c) = &self.client {
+                    c.request_files();
+                }
+            }
+            UiAction::SendFilesTo(conn) => self.choose_files_for(conn),
             UiAction::OpenDropDir => {
                 let _ = std::process::Command::new("explorer.exe").arg(&self.shared.drop_dir).spawn();
             }
@@ -615,12 +636,39 @@ impl App {
     }
 
     fn send_files(&mut self, files: Vec<PathBuf>) {
-        let connected = matches!(self.shared.lock().client, ClientState::Connected { .. });
+        let (connected, viewer) = {
+            let s = self.shared.lock();
+            let viewer = match s.host_peers.as_slice() {
+                [only] => Some(only.conn_id),
+                _ => None,
+            };
+            (matches!(s.client, ClientState::Connected { .. }), viewer)
+        };
         match &self.client {
             Some(c) if connected => files.into_iter().for_each(|f| c.send_file(f)),
             _ if files.is_empty() => {}
+            _ if viewer.is_some() => {
+                if let (Some(h), Some(conn)) = (&self.host, viewer) {
+                    h.send_files(conn, files);
+                }
+            }
             _ => self.ui.notify(&self.ctx, "Connect to a computer first, then drop files here to send them."),
         }
+    }
+
+    /// Ask for files and send them to a connected computer. The dialog runs on its own thread, so
+    /// that the panic shortcut and the tray menu keep working while someone far away has it open.
+    fn choose_files_for(&mut self, conn: u64) {
+        if self.chosen.is_some() {
+            return;
+        }
+        let (tx, rx) = channel();
+        let shared = Arc::clone(&self.shared);
+        let dialog = std::thread::Builder::new().name("dl-choose-files".into()).spawn(move || {
+            let _ = tx.send((conn, window::pick_files_on_top()));
+            shared.update(|_| {}); // wakes the window
+        });
+        self.chosen = dialog.is_ok().then_some(rx);
     }
 
     fn toggle_fullscreen(&mut self) {

@@ -4,6 +4,7 @@
 //! through [`Shared`], which the UI reads.
 
 pub mod client;
+mod files;
 #[cfg(windows)]
 pub mod host;
 
@@ -137,6 +138,8 @@ pub struct SessionState {
     pub host_peers: Vec<HostPeer>,
     pub approval: Option<ApprovalRequest>,
     pub host_input_count: u64,
+    /// Connection whose user wants to choose files on this PC.
+    pub file_request: Option<u64>,
     pub client: ClientState,
     /// Identifies the newest client attempt. Older ones may no longer write here.
     client_generation: u64,
@@ -181,6 +184,7 @@ impl Shared {
                 host_peers: Vec::new(),
                 approval: None,
                 host_input_count: 0,
+                file_request: None,
                 client: ClientState::Idle,
                 client_generation: 0,
                 client_stats: StreamStats::default(),

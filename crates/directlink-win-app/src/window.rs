@@ -479,32 +479,53 @@ impl Window {
 
     /// Ask for files to send.
     pub fn pick_files(&self) -> Vec<PathBuf> {
-        let mut buf = vec![0u16; 32 * 1024];
-        let mut dialog = OPENFILENAMEW {
-            lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-            hwndOwner: self.hwnd,
-            lpstrFilter: w!("All files\0*.*\0"),
-            lpstrFile: PWSTR(buf.as_mut_ptr()),
-            nMaxFile: buf.len() as u32,
-            lpstrTitle: w!("Send files"),
-            Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_ALLOWMULTISELECT,
-            ..Default::default()
-        };
-        // SAFETY: All pointers in `dialog` outlive the modal call.
-        if !unsafe { GetOpenFileNameW(&mut dialog) }.as_bool() {
-            return Vec::new();
-        }
-        // Either one full path, or a folder followed by the chosen names.
-        let parts: Vec<String> = buf
-            .split(|&c| c == 0)
-            .take_while(|s| !s.is_empty())
-            .map(String::from_utf16_lossy)
-            .collect();
-        match parts.as_slice() {
-            [one] => vec![PathBuf::from(one)],
-            [dir, names @ ..] => names.iter().map(|n| PathBuf::from(dir).join(n)).collect(),
-            [] => Vec::new(),
-        }
+        choose_files(self.hwnd)
+    }
+}
+
+/// Ask for files above all other windows, on the monitor with the pointer. For use on a thread
+/// without windows.
+pub fn pick_files_on_top() -> Vec<PathBuf> {
+    let mut at = POINT::default();
+    // SAFETY: The window belongs to this thread, and is destroyed after the modal dialog it owns.
+    unsafe {
+        let _ = GetCursorPos(&mut at);
+        let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+        let owner = CreateWindowExW(ex, w!("STATIC"), w!("DirectLink"), WS_POPUP, at.x, at.y, 0, 0, None, None, None, None);
+        let Ok(owner) = owner else { return Vec::new() };
+        let _ = SetForegroundWindow(owner);
+        let files = choose_files(owner);
+        let _ = DestroyWindow(owner);
+        files
+    }
+}
+
+fn choose_files(owner: HWND) -> Vec<PathBuf> {
+    let mut buf = vec![0u16; 32 * 1024];
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner,
+        lpstrFilter: w!("All files\0*.*\0"),
+        lpstrFile: PWSTR(buf.as_mut_ptr()),
+        nMaxFile: buf.len() as u32,
+        lpstrTitle: w!("Send files"),
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_ALLOWMULTISELECT,
+        ..Default::default()
+    };
+    // SAFETY: All pointers in `dialog` outlive the modal call.
+    if !unsafe { GetOpenFileNameW(&mut dialog) }.as_bool() {
+        return Vec::new();
+    }
+    // Either one full path, or a folder followed by the chosen names.
+    let parts: Vec<String> = buf
+        .split(|&c| c == 0)
+        .take_while(|s| !s.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect();
+    match parts.as_slice() {
+        [one] => vec![PathBuf::from(one)],
+        [dir, names @ ..] => names.iter().map(|n| PathBuf::from(dir).join(n)).collect(),
+        [] => Vec::new(),
     }
 }
 

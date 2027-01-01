@@ -71,6 +71,8 @@ pub enum UiAction {
     HideCode,
     AnswerApproval(u64, Approval),
     DisconnectPeer(u64),
+    /// Choose files here and send them to a connected computer.
+    SendFilesTo(u64),
     /// Remove from "Computers".
     ForgetComputer(PeerId),
     /// Stop letting this computer in.
@@ -78,6 +80,8 @@ pub enum UiAction {
     SwitchMonitor(u8),
     ToggleFullscreen,
     PickFile,
+    /// Choose files on the other PC's screen and have them sent here.
+    RequestFiles,
     OpenDropDir,
     Copy(String),
 }
@@ -537,7 +541,7 @@ impl AppUi {
         }
 
         // The toolbar sits on top of arbitrary content, so it is always dark.
-        let mut menus_open = false;
+        let (mut menus_open, mut asked_for_files) = (false, false);
         Area::new(Id::new("toolbar"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 10.0))
@@ -571,7 +575,8 @@ impl AppUi {
                             }
                             ui.add_space(4.0);
                         }
-                        let menu = ui.menu_button("Quality", |ui| {
+                        ui.menu_button("Quality", |ui| {
+                            menus_open = true; // runs only while the menu is open
                             ui.set_min_width(250.0);
                             hint(ui, "Resolution");
                             resolution_control(ui, cfg);
@@ -581,7 +586,6 @@ impl AppUi {
                             ui.add_space(6.0);
                             hint(ui, &stats_text(m.stats));
                         });
-                        menus_open = menu.inner.is_some();
                         let sound = if cfg.play_audio { Icon::Sound } else { Icon::Muted };
                         let tip = if cfg.play_audio { "Mute" } else { "Unmute" };
                         if icon_button(ui, sound, tip).clicked() {
@@ -590,6 +594,12 @@ impl AppUi {
                         ui.add_enabled_ui(m.caps.contains(Capabilities::FILE_SEND_TO_HOST), |ui| {
                             if icon_button(ui, Icon::Send, "Send a file, or drop one on this window").clicked() {
                                 out.push(UiAction::PickFile);
+                            }
+                        });
+                        ui.add_enabled_ui(m.caps.contains(Capabilities::FILE_RECEIVE_FROM_HOST), |ui| {
+                            if icon_button(ui, Icon::Receive, "Get files from the other PC").clicked() {
+                                out.push(UiAction::RequestFiles);
+                                asked_for_files = true;
                             }
                         });
                         let (icon, tip) = if m.fullscreen {
@@ -613,6 +623,9 @@ impl AppUi {
                 });
             });
         ctx.data_mut(|d| d.insert_temp(Id::new("menu_open"), menus_open));
+        if asked_for_files {
+            self.notify(ctx, format!("Choose the files on {name}'s screen."));
+        }
     }
 
     // ---- Shown over both ----
@@ -660,7 +673,7 @@ impl AppUi {
                                 progress_bar(ui, *progress);
                                 hint(ui, &format!("{verb} · {:.0}% · {mb_per_s:.1} MB/s", progress * 100.0));
                             }
-                            TransferStatus::Done if t.incoming => hint(ui, "Received"),
+                            TransferStatus::Done if t.incoming => hint(ui, "Saved in Downloads, DirectLink folder"),
                             TransferStatus::Done => hint(ui, "Delivered"),
                             TransferStatus::Failed(e) => {
                                 ui.label(RichText::new(e).size(12.0).color(p.red));
@@ -745,6 +758,9 @@ fn this_pc_page(ui: &mut Ui, m: &Model, cfg: &mut AppConfig, out: &mut Vec<UiAct
                         if button(ui, "Disconnect", ButtonKind::Danger).clicked() {
                             out.push(UiAction::DisconnectPeer(peer.conn_id));
                         }
+                        if button(ui, "Send files", ButtonKind::Normal).clicked() {
+                            out.push(UiAction::SendFilesTo(peer.conn_id));
+                        }
                     });
                 }
             });
@@ -762,6 +778,7 @@ fn this_pc_page(ui: &mut Ui, m: &Model, cfg: &mut AppConfig, out: &mut Vec<UiAct
                 ((Icon::Sound, PINK), "Hear sound", Capabilities::AUDIO_LISTEN),
                 ((Icon::Clipboard, ORANGE), "Share the clipboard", Capabilities::CLIPBOARD_READ | Capabilities::CLIPBOARD_WRITE),
                 ((Icon::Receive, TEAL), "Send files here", Capabilities::FILE_SEND_TO_HOST),
+                ((Icon::Send, GREEN), "Get files from here", Capabilities::FILE_RECEIVE_FROM_HOST),
             ];
             for (i, (icon, label, bits)) in rows.into_iter().enumerate() {
                 if i > 0 {
@@ -927,3 +944,67 @@ fn last_seen(then: u64, now: u64) -> String {
 }
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, PointerButton, Pos2, RawInput, Rect};
+
+    #[test]
+    fn the_quality_menu_stays_open_until_a_click_elsewhere() {
+        let (client, stats) = (ClientState::Connected { name: "Desk".into() }, StreamStats::default());
+        let model = Model {
+            host: &HostState::Off,
+            host_peers: &[],
+            approval: None,
+            client: &client,
+            stats: &stats,
+            caps: Capabilities::TRUSTED_FULL,
+            has_picture: true,
+            monitors: &[],
+            active_monitor: 0,
+            transfers: &[],
+            nearby: &[],
+            peers: &[],
+            pairing: None,
+            autostart: false,
+            fullscreen: false,
+            drop_dir: "",
+            now_unix: 0,
+        };
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        apply_theme(&ctx, true);
+        let (mut ui, mut cfg, mut time) = (AppUi::default(), AppConfig::default(), 0.0);
+        let mut frame = |events: Vec<Event>, seconds: f64| {
+            time += seconds;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(980.0, 680.0)));
+            let _ = ctx.run(RawInput { screen_rect, time: Some(time), events, ..Default::default() }, |ctx| {
+                ui.show(ctx, &model, &mut cfg);
+            });
+            let open = |id: &str| ctx.data(|d| d.get_temp::<bool>(Id::new(id))).unwrap_or(false);
+            (open("menu_open"), open("toolbar_open"), cfg.max_bitrate_mbps)
+        };
+        let button = |pos: Pos2, pressed: bool| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut click = |x: f32, y: f32| {
+            let pos = Pos2::new(x, y);
+            frame(vec![Event::PointerMoved(pos)], 0.05);
+            frame(vec![button(pos, true)], 0.05);
+            frame(vec![button(pos, false)], 0.05);
+            // Longer than the toolbar stays by itself.
+            (0..8).map(|_| frame(Vec::new(), 1.0)).last().expect("frames")
+        };
+        // The first thing in the bar that can be clicked is the menu's button.
+        let x = (200..700).step_by(15).map(|x| x as f32).find(|x| click(*x, 28.0).0).expect("menu opens");
+        let choices: Vec<_> = (0..4).map(|i| click(x + 10.0 + 50.0 * i as f32, 158.0)).collect();
+        assert!(choices.iter().all(|c| c.0 && c.1), "{choices:?}");
+        assert!(choices.windows(2).any(|c| c[0].2 != c[1].2), "no choice was made: {choices:?}");
+        let (menu, toolbar, _) = click(300.0, 600.0);
+        assert!(!menu && !toolbar);
+    }
+}

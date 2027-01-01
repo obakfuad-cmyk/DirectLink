@@ -1,7 +1,7 @@
 //! Connects to another PC and shows its screen.
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, RwLock};
@@ -11,19 +11,18 @@ use bytes::Bytes;
 use directlink_core::{FrameSequencer, InputSender};
 use directlink_crypto::{DeviceIdentity, PairingExchange, PeerBook, PeerId, PeerRecord, TrustPolicy};
 use directlink_fec::FrameReassembler;
-use directlink_files::{hash_file_merkle, CHUNK_SIZE_BYTES};
 use directlink_net::{
     hosts_in_pairing_mode, make_quic_client_config, resolve_peer_on_lan, DirectLinkEndpoint,
     DirectLinkSession,
 };
 use directlink_proto::{
-    Capabilities, ControlMessage, Datagram, FileManifestEntry, InputEvent, P0InputDatagram,
-    P2FeedbackDatagram, P4ChunkHeader, VideoShardFlags, MAX_CLIPBOARD_TEXT_BYTES, PROTOCOL_VERSION,
+    Capabilities, ControlMessage, Datagram, InputEvent, P0InputDatagram,
+    P2FeedbackDatagram, VideoShardFlags, MAX_CLIPBOARD_TEXT_BYTES, PROTOCOL_VERSION,
 };
 use smallvec::smallvec;
-use tokio::io::AsyncReadExt;
 use tokio::sync::{mpsc, oneshot};
 
+use super::files::{finish, receive_files, send_files, Direction, IncomingFile};
 use super::*;
 use crate::platform::{
     AudioPlayer, ClipboardSync, DecodedPicture, Gpu, UnifiedVideoDecoder, DLHW_CODEC_HEVC, MAGIC_DLHW,
@@ -104,6 +103,11 @@ impl ClientHandle {
         let _ = self.cmd_tx.send(Command::File(path));
     }
 
+    /// Have the user choose files on the other PC's screen, to be sent here.
+    pub fn request_files(&self) {
+        let _ = self.cmd_tx.send(Command::Control(ControlMessage::RequestFiles));
+    }
+
     /// Change picture limits, and the monitor if given.
     pub fn set_stream(&self, prefs: StreamPrefs, monitor: Option<u8>) {
         if let Some(m) = monitor {
@@ -128,7 +132,6 @@ impl ClientHandle {
             s.client_generation += 1; // the ending task must not write any more
             s.client = ClientState::Idle;
             s.frame = None;
-            fail_open_transfers(s);
         });
     }
 }
@@ -147,14 +150,6 @@ fn settings_message(prefs: StreamPrefs, monitor: Option<u8>) -> ControlMessage {
         quality: 92,
         max_bitrate_mbps: prefs.max_bitrate_mbps,
         request_keyframe: true,
-    }
-}
-
-fn fail_open_transfers(s: &mut SessionState) {
-    for t in s.transfers.iter_mut().filter(|t| !t.incoming) {
-        if matches!(t.status, TransferStatus::Preparing | TransferStatus::Active { .. }) {
-            t.status = TransferStatus::Failed("Disconnected.".into());
-        }
     }
 }
 
@@ -214,7 +209,6 @@ pub fn start_client(
                 ctx.shared.update_client(generation, |s| {
                     s.client = ClientState::Failed(message);
                     s.frame = None;
-                    fail_open_transfers(s);
                 });
             }
         }
@@ -513,6 +507,7 @@ async fn stream(
         .name("dl-decode".into())
         .spawn(move || decode_loop(&decoder.0, decoder.1, &decoder.2, &video_rx, gpu));
 
+    let (incoming_tx, incoming_rx) = mpsc::channel(64);
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(read_control(
         ctrl_rx,
@@ -520,6 +515,15 @@ async fn stream(
         ctx.generation,
         Arc::clone(&ctx.toggles),
         clipboard.flatten(),
+        incoming_tx,
+    ));
+    tasks.spawn(receive_files(
+        Direction::ToViewer,
+        session.clone(),
+        Arc::clone(&ctx.shared),
+        out_tx.clone(),
+        incoming_rx,
+        || true,
     ));
     tasks.spawn(read_video_stream(session.clone(), video_tx.clone()));
     tasks.spawn(read_datagrams(
@@ -531,7 +535,13 @@ async fn stream(
         video_tx,
     ));
     let (file_tx, file_rx) = mpsc::unbounded_channel();
-    tasks.spawn(send_files(session.clone(), Arc::clone(&ctx.shared), out_tx.clone(), file_rx));
+    tasks.spawn(send_files(
+        Direction::ToHost,
+        session.clone(),
+        Arc::clone(&ctx.shared),
+        out_tx.clone(),
+        file_rx,
+    ));
     tasks.spawn(async move {
         while let Some(msg) = out_rx.recv().await {
             if DirectLinkSession::send_control(&mut ctrl_tx, &msg).await.is_err() {
@@ -579,6 +589,7 @@ async fn read_control(
     generation: u64,
     toggles: Arc<Toggles>,
     clipboard: Option<ClipboardSync>,
+    files: mpsc::Sender<IncomingFile>,
 ) {
     while let Ok(msg) = DirectLinkSession::recv_control(&mut rx).await {
         match msg {
@@ -597,15 +608,14 @@ async fn read_control(
                 }
             }
             ControlMessage::FileTransferResult { transfer_id, ok, message } => {
-                shared.update_client(generation, |s| {
-                    if let Some(t) = s.transfer_mut(&transfer_id) {
-                        t.status = if ok {
-                            TransferStatus::Done
-                        } else {
-                            TransferStatus::Failed(message)
-                        };
+                finish(&shared, &transfer_id, if ok { Ok(()) } else { Err(message) });
+            }
+            ControlMessage::FileTransferManifest { transfer_id, entries, .. } => {
+                if let Some(file) = IncomingFile::new(transfer_id, entries) {
+                    if files.try_send(file).is_err() {
+                        break; // the host waits for each file, so it never queues this many
                     }
-                });
+                }
             }
             _ => {}
         }
@@ -801,102 +811,4 @@ fn decode_loop(
             feedback(session, 0, 0, Some(lost));
         }
     }
-}
-
-async fn send_files(
-    session: DirectLinkSession,
-    shared: Arc<Shared>,
-    out: mpsc::UnboundedSender<ControlMessage>,
-    mut files: mpsc::UnboundedReceiver<PathBuf>,
-) {
-    while let Some(path) = files.recv().await {
-        let id: [u8; 16] = rand::random();
-        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        shared.update(|s| {
-            s.add_transfer(Transfer {
-                id,
-                name: name.clone(),
-                incoming: false,
-                status: TransferStatus::Preparing,
-            });
-        });
-        if let Err(e) = send_file(&session, &shared, &out, &path, name, id).await {
-            shared.update(|s| {
-                // The host's own explanation, if it has arrived, is better than ours.
-                if let Some(t) = s.transfer_mut(&id) {
-                    if !matches!(t.status, TransferStatus::Failed(_)) {
-                        t.status = TransferStatus::Failed(e);
-                    }
-                }
-            });
-        }
-    }
-}
-
-async fn send_file(
-    session: &DirectLinkSession,
-    shared: &Shared,
-    out: &mpsc::UnboundedSender<ControlMessage>,
-    path: &Path,
-    name: String,
-    transfer_id: [u8; 16],
-) -> Result<(), String> {
-    let interrupted = |_| "The transfer was interrupted.".to_owned();
-    let unreadable = |e: std::io::Error| format!("The file could not be read: {e}");
-    if tokio::fs::metadata(path).await.map_err(unreadable)?.is_dir() {
-        return Err("Folders can't be sent. Zip it first.".into());
-    }
-    let hash_path = path.to_owned();
-    let manifest = tokio::task::spawn_blocking(move || hash_file_merkle(&hash_path, CHUNK_SIZE_BYTES))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("The file could not be read: {e}"))?;
-    let total = manifest.file_size;
-    // Opened before announcing it, because the host then waits for the data.
-    let mut file = tokio::fs::File::open(path).await.map_err(unreadable)?;
-    let _ = out.send(ControlMessage::FileTransferManifest {
-        transfer_id,
-        entries: vec![FileManifestEntry {
-            relative_path: name,
-            size_bytes: total,
-            blake3_root: manifest.merkle_root,
-            chunk_count: manifest.chunk_hashes.len() as u32,
-        }],
-        total_bytes: total,
-        chunk_size_bytes: CHUNK_SIZE_BYTES as u32,
-    });
-    let mut stream = session.open_p4_stream().await.map_err(interrupted)?;
-    let started = Instant::now();
-    let mut reported = Instant::now();
-    let mut sent = 0u64;
-    let mut chunk = vec![0u8; CHUNK_SIZE_BYTES];
-    for (index, hash) in manifest.chunk_hashes.iter().enumerate() {
-        let len = (total - sent).min(CHUNK_SIZE_BYTES as u64) as usize;
-        file.read_exact(&mut chunk[..len]).await.map_err(unreadable)?;
-        let header = P4ChunkHeader {
-            transfer_id,
-            file_index: 0,
-            chunk_index: index as u32,
-            chunk_len: len as u32,
-            blake3_chunk_hash: *hash,
-        };
-        session
-            .send_p4_chunk_paced(&mut stream, &header, &chunk[..len])
-            .await
-            .map_err(interrupted)?;
-        sent += len as u64;
-        if reported.elapsed() > Duration::from_millis(100) {
-            reported = Instant::now();
-            let status = active_status(sent, total, started);
-            shared.update(|s| {
-                if let Some(t) = s.transfer_mut(&transfer_id) {
-                    t.status = status;
-                }
-            });
-        }
-    }
-    let _ = stream.finish();
-    // The host reports back once it has checked the file. Until then it counts as in progress.
-    let _ = stream.stopped().await;
-    Ok(())
 }

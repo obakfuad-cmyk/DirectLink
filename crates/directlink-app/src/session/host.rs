@@ -11,7 +11,6 @@ use bytes::Bytes;
 use directlink_core::{DisplayTopology, DynamicBitrateController, InputReceiver};
 use directlink_crypto::{DeviceIdentity, PairingExchange, PeerBook, PeerId, PeerRecord, TrustPolicy};
 use directlink_fec::{compute_parity_shards, FrameFecEncoder};
-use directlink_files::{sanitize_jailed_path, StreamingFileReceiver};
 use directlink_net::{
     make_quic_server_config, BeaconResponder, BeaconState, DirectLinkEndpoint, DirectLinkSession,
 };
@@ -32,6 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IDC_SIZEWE, IDC_UPARROW, IDC_WAIT,
 };
 
+use super::files::{finish, receive_files, send_files, Direction, IncomingFile};
 use super::*;
 
 /// How long a pairing code stays valid.
@@ -98,6 +98,12 @@ impl PairingWindow {
     }
 }
 
+struct Connected {
+    peer_id: PeerId,
+    session: DirectLinkSession,
+    files: mpsc::UnboundedSender<PathBuf>,
+}
+
 struct HostCtx {
     identity: DeviceIdentity,
     opts: HostOptions,
@@ -106,7 +112,7 @@ struct HostCtx {
     beacon: Mutex<Option<BeaconResponder>>,
     permissions: watch::Sender<Capabilities>,
     unknown_peers: Mutex<UnknownPeers>,
-    sessions: Mutex<HashMap<u64, (PeerId, DirectLinkSession)>>,
+    sessions: Mutex<HashMap<u64, Connected>>,
     next_id: AtomicU64,
     /// Held while a question is on screen.
     approval_slot: tokio::sync::Mutex<()>,
@@ -154,9 +160,9 @@ impl HostCtx {
     }
 
     fn close_sessions(&self, which: impl Fn(u64, PeerId) -> bool) {
-        for (&conn_id, (peer, session)) in lock(&self.sessions).iter() {
-            if which(conn_id, *peer) {
-                session.inner().close(CLOSE_REMOVED.into(), b"removed");
+        for (&conn_id, c) in lock(&self.sessions).iter() {
+            if which(conn_id, c.peer_id) {
+                c.session.inner().close(CLOSE_REMOVED.into(), b"removed");
             }
         }
     }
@@ -218,6 +224,15 @@ impl HostHandle {
 
     pub fn disconnect(&self, conn_id: u64) {
         self.ctx.close_sessions(|c, _| c == conn_id);
+    }
+
+    /// Send files to a connected computer.
+    pub fn send_files(&self, conn_id: u64, files: Vec<PathBuf>) {
+        if let Some(c) = lock(&self.ctx.sessions).get(&conn_id) {
+            for f in files {
+                let _ = c.files.send(f);
+            }
+        }
     }
 
     /// End every session of a computer, for when its access is revoked.
@@ -392,13 +407,14 @@ async fn serve_peer(
     drop(pending);
 
     let conn_id = ctx.next_id.fetch_add(1, Ordering::Relaxed);
+    let (files, files_rx) = mpsc::unbounded_channel();
     {
         let mut sessions = lock(&ctx.sessions);
         if sessions.len() >= MAX_SESSIONS {
             session.close();
             return;
         }
-        sessions.insert(conn_id, (peer_id, session.clone()));
+        sessions.insert(conn_id, Connected { peer_id, session: session.clone(), files });
     }
     ctx.shared.update(|s| {
         s.host_peers.push(HostPeer {
@@ -408,7 +424,7 @@ async fn serve_peer(
             stats: StreamStats::default(),
         });
     });
-    run_session(&ctx, conn_id, peer_id, session, tx, rx).await;
+    run_session(&ctx, conn_id, peer_id, session, tx, rx, files_rx).await;
     lock(&ctx.sessions).remove(&conn_id);
     ctx.shared.update(|s| s.host_peers.retain(|p| p.conn_id != conn_id));
 }
@@ -595,6 +611,7 @@ async fn run_session(
     session: DirectLinkSession,
     mut ctrl_tx: quinn::SendStream,
     ctrl_rx: quinn::RecvStream,
+    outgoing_files: mpsc::UnboundedReceiver<PathBuf>,
 ) {
     let synthetic = ctx.opts.synthetic;
     let mut permissions = ctx.permissions.subscribe();
@@ -660,13 +677,23 @@ async fn run_session(
         caps_rx.clone(),
         file_tx,
         clipboard,
+        (Arc::clone(&ctx.shared), conn_id),
     ));
+    let caps = caps_rx.clone();
     tasks.spawn(receive_files(
-        Arc::clone(&ctx.shared),
+        Direction::ToHost,
         session.clone(),
-        file_rx,
+        Arc::clone(&ctx.shared),
         out_tx.clone(),
-        caps_rx.clone(),
+        file_rx,
+        move || caps.borrow().contains(Capabilities::FILE_SEND_TO_HOST),
+    ));
+    tasks.spawn(send_files(
+        Direction::ToViewer,
+        session.clone(),
+        Arc::clone(&ctx.shared),
+        out_tx.clone(),
+        outgoing_files,
     ));
     tasks.spawn(receive_input(
         Arc::clone(&ctx.shared),
@@ -739,14 +766,6 @@ fn start_audio(session: &DirectLinkSession) -> Option<AudioThread> {
     .ok()
 }
 
-struct IncomingFile {
-    transfer_id: [u8; 16],
-    name: String,
-    size: u64,
-    root: [u8; 32],
-    chunks: u32,
-}
-
 async fn control_reader(
     mut rx: quinn::RecvStream,
     control: Arc<StreamControl>,
@@ -755,6 +774,7 @@ async fn control_reader(
     caps: watch::Receiver<Capabilities>,
     files: mpsc::Sender<IncomingFile>,
     clipboard: Option<ClipboardSync>,
+    (shared, conn_id): (Arc<Shared>, u64),
 ) {
     while let Ok(msg) = DirectLinkSession::recv_control(&mut rx).await {
         match msg {
@@ -789,17 +809,18 @@ async fn control_reader(
                 }
             }
             ControlMessage::FileTransferManifest { transfer_id, entries, .. } => {
-                if let Some(e) = entries.into_iter().next() {
-                    let file = IncomingFile {
-                        transfer_id,
-                        name: e.relative_path,
-                        size: e.size_bytes,
-                        root: e.blake3_root,
-                        chunks: e.chunk_count,
-                    };
+                if let Some(file) = IncomingFile::new(transfer_id, entries) {
                     if files.try_send(file).is_err() {
                         break; // far more queued files than a real client sends
                     }
+                }
+            }
+            ControlMessage::FileTransferResult { transfer_id, ok, message } => {
+                finish(&shared, &transfer_id, if ok { Ok(()) } else { Err(message) });
+            }
+            ControlMessage::RequestFiles => {
+                if caps.borrow().contains(Capabilities::FILE_RECEIVE_FROM_HOST) {
+                    shared.update(|s| s.file_request = Some(conn_id));
                 }
             }
             ControlMessage::ClipboardText { text } => {
@@ -818,86 +839,6 @@ async fn control_reader(
             _ => {}
         }
     }
-}
-
-async fn receive_files(
-    shared: Arc<Shared>,
-    session: DirectLinkSession,
-    mut files: mpsc::Receiver<IncomingFile>,
-    out: mpsc::Sender<ControlMessage>,
-    caps: watch::Receiver<Capabilities>,
-) {
-    while let Some(file) = files.recv().await {
-        // The sender opens one stream per manifest, in the same order.
-        let Ok(mut stream) = session.accept_p4_stream().await else { return };
-        let result = if caps.borrow().contains(Capabilities::FILE_SEND_TO_HOST) {
-            receive_file(&shared, &mut stream, &file).await
-        } else {
-            Err("That PC does not accept files.".to_owned())
-        };
-        if result.is_err() {
-            let _ = stream.stop(0u32.into());
-        }
-        let status = match &result {
-            Ok(()) => TransferStatus::Done,
-            Err(e) => TransferStatus::Failed(e.clone()),
-        };
-        shared.update(|s| {
-            if let Some(t) = s.transfer_mut(&file.transfer_id) {
-                t.status = status;
-            }
-        });
-        let _ = out
-            .send(ControlMessage::FileTransferResult {
-                transfer_id: file.transfer_id,
-                ok: result.is_ok(),
-                message: result.err().unwrap_or_default(),
-            })
-            .await;
-    }
-}
-
-async fn receive_file(
-    shared: &Shared,
-    stream: &mut quinn::RecvStream,
-    file: &IncomingFile,
-) -> Result<(), String> {
-    let dest = sanitize_jailed_path(&shared.drop_dir, &file.name)
-        .map_err(|_| "That file name is not allowed.".to_owned())?;
-    let mut rx = StreamingFileReceiver::create(dest, file.size, file.root)
-        .map_err(|e| format!("The file could not be saved: {e}"))?;
-    shared.update(|s| {
-        s.add_transfer(Transfer {
-            id: file.transfer_id,
-            name: clean_name(&file.name),
-            incoming: true,
-            status: TransferStatus::Preparing,
-        });
-    });
-    let started = Instant::now();
-    let mut reported = Instant::now();
-    for _ in 0..file.chunks {
-        let (header, data) = DirectLinkSession::recv_p4_chunk(stream)
-            .await
-            .map_err(|_| "The transfer was interrupted.".to_owned())?;
-        // Disk writes can block.
-        tokio::task::block_in_place(|| {
-            rx.write_chunk(header.chunk_index, &header.blake3_chunk_hash, &data)
-        })
-        .map_err(|e| format!("The file could not be saved: {e}"))?;
-        if reported.elapsed() > Duration::from_millis(100) {
-            reported = Instant::now();
-            let status = active_status(rx.received(), file.size, started);
-            shared.update(|s| {
-                if let Some(t) = s.transfer_mut(&file.transfer_id) {
-                    t.status = status;
-                }
-            });
-        }
-    }
-    tokio::task::block_in_place(|| rx.finalize())
-        .map(|_| ())
-        .map_err(|e| format!("The file did not arrive intact: {e}"))
 }
 
 async fn receive_input(

@@ -165,9 +165,51 @@ fn video_input_and_files_reach_the_other_side() {
     assert!(received("empty.txt").is_empty());
     assert_eq!(received("small.txt"), b"hello");
 
+    // And the other way, after the viewer asked for it.
+    client.request_files();
+    let conn = desk.wait("file request", |s| s.file_request);
+    let sent = ["big.bin", "big.bin", "empty.txt", "small.txt"].map(|n| dir.0.join(n)).to_vec();
+    host.send_files(conn, sent);
+    for (pc, incoming) in [(&desk, false), (&laptop, true)] {
+        pc.wait("files from the host", |s| {
+            let done = |t: &&Transfer| t.incoming == incoming && t.status == TransferStatus::Done;
+            (s.transfers.iter().filter(done).count() == 4).then_some(())
+        });
+    }
+    let received = |n: &str| std::fs::read(laptop.shared.drop_dir.join(n)).expect("received file");
+    assert_eq!(received("big.bin"), big);
+    assert_eq!(received("big (2).bin"), big);
+    assert!(received("empty.txt").is_empty());
+    assert_eq!(received("small.txt"), b"hello");
+    let frames = laptop.shared.lock().frame.as_ref().map_or(0, |f| f.seq);
+    laptop.wait("video goes on", |s| s.frame.as_ref().filter(|f| f.seq > frames + 10).map(|_| ()));
+
     client.stop();
     desk.wait("disconnect noticed", |s| s.host_peers.is_empty().then_some(()));
     host.stop();
+}
+
+#[test]
+fn a_file_cut_off_by_a_disconnect_counts_as_failed_on_both_sides() {
+    let (rt, dir) = (runtime(), TempDir::new("cutoff"));
+    let (desk, laptop) = (Pc::new(&dir.0, "desk"), Pc::new(&dir.0, "laptop"));
+    desk.allow(&laptop);
+    let host = desk.host(&rt, UnknownPeers::Reject);
+    let mut client = laptop.client(&rt, 0, address(&host));
+    laptop.wait_connected();
+    let path = dir.0.join("huge.bin");
+    std::fs::File::create(&path).and_then(|f| f.set_len(400 << 20)).expect("file");
+    let conn = desk.wait("viewer", |s| s.host_peers.first().map(|p| p.conn_id));
+    host.send_files(conn, vec![path]);
+    laptop.wait("start", |s| {
+        s.transfers.iter().any(|t| matches!(t.status, TransferStatus::Active { .. })).then_some(())
+    });
+    client.stop();
+    for pc in [&desk, &laptop] {
+        pc.wait("failure", |s| matches!(s.transfers[0].status, TransferStatus::Failed(_)).then_some(()));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(std::fs::read_dir(&laptop.shared.drop_dir).expect("folder").count(), 0, "a partial file stayed");
 }
 
 #[test]

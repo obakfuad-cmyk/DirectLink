@@ -159,10 +159,12 @@ pub enum ControlMessage {
         ok: bool,
         message: String,
     },
+    /// Viewer asks for files. The host lets the user choose them on its own screen.
+    RequestFiles,
 }
 
 /// Control protocol version carried in `ControlMessage::Hello`.
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 3;
 
 /// Largest control frame accepted before a peer has been authorized.
 pub const MAX_HANDSHAKE_FRAME_BYTES: usize = 8 * 1024;

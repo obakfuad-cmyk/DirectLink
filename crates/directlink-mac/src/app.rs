@@ -430,6 +430,11 @@ impl App {
                     pick_files(&s.window, self.picked.0.clone(), move || waker.wake());
                 }
             }
+            UiAction::RequestFiles => {
+                if let Some(c) = &self.client {
+                    c.request_files();
+                }
+            }
             UiAction::OpenDropDir => {
                 let dir = &self.shared.drop_dir;
                 let opened = std::fs::create_dir_all(dir)
@@ -448,6 +453,7 @@ impl App {
             | UiAction::HideCode
             | UiAction::AnswerApproval(..)
             | UiAction::DisconnectPeer(_)
+            | UiAction::SendFilesTo(_)
             | UiAction::RevokeAccess(_) => {}
         }
         self.redraw_at = Some(Instant::now());
