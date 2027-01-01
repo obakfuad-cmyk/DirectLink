@@ -1,0 +1,30 @@
+[package]
+name = "directlink-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+if-addrs.workspace = true
+blake3.workspace = true
+bytes.workspace = true
+chacha20poly1305.workspace = true
+directlink-core.workspace = true
+directlink-crypto.workspace = true
+directlink-proto.workspace = true
+ed25519-dalek.workspace = true
+mdns-sd.workspace = true
+postcard.workspace = true
+quinn.workspace = true
+rand.workspace = true
+rustls.workspace = true
+serde.workspace = true
+sha1.workspace = true
+smallvec.workspace = true
+socket2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

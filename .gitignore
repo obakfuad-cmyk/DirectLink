@@ -1,0 +1,15 @@
+# Build output
+/target/
+/dist/
+
+# Copies of the project
+/*.zip
+
+# Identity and pairings, never to be shared
+*.dlid
+peerbook.json
+
+# System files
+.DS_Store
+Thumbs.db
+desktop.ini

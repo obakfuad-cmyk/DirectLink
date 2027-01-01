@@ -1,0 +1,51 @@
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %ManufacturerName%
+CatalogFile = directlink-vhf.cat
+DriverVer   = 01/01/2027,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+directlink-vhf.sys = 1,,
+
+[Manufacturer]
+%ManufacturerName% = Standard,NTamd64
+
+[Standard.NTamd64]
+%DeviceName% = DirectLinkVhf_Install, Root\DirectLinkVhf
+
+[DirectLinkVhf_Install.NT]
+CopyFiles = Drivers_Dir
+
+[Drivers_Dir]
+directlink-vhf.sys
+
+[DirectLinkVhf_Install.NT.Services]
+AddService = DirectLinkVhf,0x00000002,DirectLinkVhf_Service
+
+[DirectLinkVhf_Service]
+DisplayName    = %ServiceName%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 1
+ServiceBinary  = %13%\directlink-vhf.sys
+
+[DirectLinkVhf_Install.NT.HW]
+AddReg = DirectLinkVhf_LowerFilter
+
+[DirectLinkVhf_LowerFilter]
+HKR,,"LowerFilters",0x00010008,"vhf"
+
+[Strings]
+ManufacturerName = "DirectLink Open Source"
+DiskName         = "DirectLink VHF Driver Disk"
+DeviceName       = "DirectLink Composite Virtual HID"
+ServiceName      = "DirectLink Virtual HID Framework Driver"

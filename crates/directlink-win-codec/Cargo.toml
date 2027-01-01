@@ -1,0 +1,19 @@
+[package]
+name = "directlink-win-codec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes.workspace = true
+directlink-core.workspace = true
+directlink-fec.workspace = true
+directlink-proto.workspace = true
+directlink-win-gpu.workspace = true
+smallvec.workspace = true
+thiserror.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+
+[lints]
+workspace = true
