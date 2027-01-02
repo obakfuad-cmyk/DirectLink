@@ -117,5 +117,3 @@ The result is `dist/DirectLink.app`. Do not use `--workspace` on a Mac, because 
 | `crates/directlink-mac*` | Mac app, capture, codecs, input and sound |
 | `drivers` | Experimental Windows drivers, not needed and not built by default |
 | `xtask` | Packaging |
-
-Notes on the Mac version are in [MAC_PORT.md](MAC_PORT.md).

@@ -23,7 +23,8 @@ use objc2_video_toolbox::{
     VTDecompressionOutputCallbackRecord, VTDecompressionSession, VTSessionSetProperty,
 };
 
-/// First bytes of a hardware-encoded frame. The 12-byte header is described in `MAC_PORT.md`.
+/// First bytes of a hardware-encoded frame. The 12-byte header is described in
+/// `directlink-win-codec/src/mf_hw.rs`.
 pub const MAGIC_DLHW: &[u8; 4] = b"DLHW";
 pub const DLHW_CODEC_H264: u8 = 1;
 pub const DLHW_CODEC_HEVC: u8 = 2;
